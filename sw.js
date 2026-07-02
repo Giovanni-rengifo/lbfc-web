@@ -1,4 +1,4 @@
-const CACHE = 'lbfc-v7';
+const CACHE = 'lbfc-v8';
 
 // CDN externos versionados: cache-first (nunca cambian)
 const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -51,9 +51,11 @@ self.addEventListener('fetch', e => {
       )
     );
   } else if (esHTML) {
-    // HTML nunca se cachea: siempre se pide a la red, sin fallback a caché
+    // HTML nunca se cachea: siempre se pide a la red, sin fallback a caché.
+    // cache:'no-store' evita también la caché HTTP del navegador (GitHub Pages
+    // manda Cache-Control: max-age=600), no solo la Cache API propia.
     // Garantiza que todos los usuarios siempre reciban la versión más reciente
-    e.respondWith(fetch(e.request));
+    e.respondWith(fetch(e.request, { cache: 'no-store' }));
   } else {
     // Otros assets propios y la Sheet en vivo (Apps Script): network-first
     // con fallback offline a la última respuesta buena conocida
