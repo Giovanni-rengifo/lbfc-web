@@ -13,27 +13,26 @@ Los equipos internos **Rojo** y **Azul** rotan cada partido — no son equipos f
 
 ## Qué hace
 
-1. **Convocatoria** — convocados (Tipo="Convocado") y lista de espera (Tipo="Lista de espera") para la fecha más reciente de `Asignacion_Pagos`. Visible el sábado, antes del partido. Cuando todos pasan a Tipo="Partido" (ya asignados a alineación), la vista muestra "convocatoria cerrada" con enlace a la Alineación.
-2. **Alineación** — Equipo Rojo vs Equipo Azul del último partido jugado, con MVP y Diferenciador. Visible post-partido.
-3. **Estadísticas** — TOP 10 por categoría: Goleadores, Asistidores (pases gol), Mejores Defensas y Promedio Arqueros.
-4. **Perfil de jugador** — modal al hacer click: goles, asist. de gol, partidos, MVPs, Diferenciadores, % asistencia, equipo frecuente. ("Asistencia" siempre significa ir al partido; los pases gol son "Asistidores".)
-5. **Partidos** — tarjeta por partido estilo Premier League: fecha, marcador, goleadores con minuto por equipo y MVP(s) — puede haber más de uno.
+0. **Comunicado** (opcional) — banner llamativo con el aviso vigente del club (controlado por Giovanni desde la hoja `COMUNICADOS`, sin tocar código). Si hay uno vigente, es la primera pestaña que se ve al abrir la app; si no hay ninguno, la pestaña queda oculta.
+1. **Convocatoria** — convocados (Tipo="Convocado") y lista de espera (Tipo="Lista de espera") para la fecha más reciente de `ASIGNACION_PAGOS`. Visible el sábado, antes del partido. Cuando todos pasan a Tipo="Partido" (ya asignados a alineación), la vista muestra "convocatoria cerrada" con enlace a la Alineación.
+2. **Alineación** — Equipo Rojo vs Equipo Azul del último partido **con datos reales registrados** (no cualquier fecha pasada), con MVP, Capitán, Diferenciador, e ícono de cruz si algún jugador salió por lesión. Visible post-partido.
+3. **Jugadores** — tarjetas de todos los jugadores con nivel, XP y distinciones/emblemas ganados.
+4. **Estadísticas — Salón de Leyendas**: rankings (Técnica Goleadora, Técnica de Pase Gol, Goleadores, Asistidores, Nivel de Leyenda, Puntos Temporada), 11 Distinciones (medallas doradas, una por métrica), 6 Emblemas (logros permanentes, chips azules), Fair Play. Sistema 100% automático por XP acumulado — ver `STATS.md` para las fórmulas completas.
+5. **Partidos** — tarjeta por partido estilo Premier League: fecha, marcador, goleadores con minuto por equipo y MVP(s) — puede haber más de uno. Solo aparecen partidos con Alineación registrada, nunca fechas futuras sin datos.
+6. **Información** — secciones informativas del club (reglas, formato, contacto) desde `info.json`.
+7. **Perfil de jugador** — modal al hacer click: goles, asistencias, partidos, MVPs, Diferenciador, nivel/XP, distinciones, emblemas, % de puntualidad, equipo frecuente.
 
-(La vista "Asistencia" se eliminó; el % de asistencia vive en el perfil del jugador.)
-
-- Carga datos automáticamente al abrir + botón "Actualizar" manual.
-- Lee 2 Google Sheets vía Apps Scripts publicados como Web App (JSON).
+- Carga datos automáticamente al abrir — **en vivo**, sin botón manual de "Actualizar".
+- Lee **una sola Google Sheet nativa** ("LBFC Web App 2027") vía **un Apps Script** publicado como Web App (JSON). Ver `MEMORY.md` para la arquitectura completa.
 
 ## Qué NO hace
 
-- **NUNCA escribe en ninguna Sheet** — solo lectura, sin excepciones.
-- **NUNCA muestra datos financieros**: los campos `Monto`, `Estado` y `Perdonado` de `Asignacion_Pagos` son privados y no se traen ni se renderizan.
+- **NUNCA escribe en ninguna Sheet** — solo lectura, sin excepciones (ni la web ni el Apps Script tienen código de escritura).
+- **NUNCA muestra datos financieros**: de `ASIGNACION_PAGOS` solo se usan `ID_Jugador`, `Nombre_Jugador`, `Fecha_Partido`, `Tipo_Asignacion`. `Monto`, `VIP`, `Perdonado`, `Registro_Cancelado` nunca se traen ni se renderizan. La hoja `PAGOS` (montos, forma de pago) está completamente fuera de alcance.
 - No tiene login ni cuentas — acceso público por link.
-- No usa frameworks ni backend — HTML/CSS/JS vanilla, archivos estáticos.
-- No gestiona pagos, cobros ni deudas.
+- No usa frameworks ni backend — HTML/CSS/JS vanilla, archivo estático.
+- No gestiona pagos, cobros ni deudas (eso vive en una herramienta privada aparte, fuera de este repo — ver memoria del proyecto).
 
 ## Estado actual
 
-**Fase 1 completada**: maqueta funcional en un solo `index.html` con datos mock (`MOCK_DATA`) que replican la estructura exacta de las Sheets reales.
-
-**Fase 2 (pendiente)**: reemplazar `MOCK_DATA` por `fetch()` a los 2 Apps Scripts.
+**En producción, en vivo.** `index.html` lee datos reales de la Sheet 2027 vía Apps Script — ya no hay `MOCK_DATA` de por medio salvo como fallback de desarrollo (si `FUENTES` está vacío, se muestra la maqueta sin avisos). Las fases "1 maqueta / 2 datos reales" ya se cerraron; el ciclo actual es agregar features (Comunicados, ajustes de reglas de XP) directo sobre datos en vivo.
