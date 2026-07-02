@@ -3003,7 +3003,7 @@ function golesPartidoHTML(p) {
   const ali = MOCK_DATA.alineaciones.find(a => a.ID_Partido === p.ID_Partido);
   const difs = ali?.Diferenciadores || [];
   const difsSet = new Set(difs);
-  const bolt = id => difsSet.has(id) ? '<span class="dif-bolt">⚡</span>' : "";
+  const bolt = id => difsSet.has(id) ? `<span class="dif-bolt">${rayoSVG({ size: 9 })}</span>` : "";
   const golesDe = equipo => {
     const esRojo = equipo === "Rojo";
     const goles = evs.filter(e => e.Equipo === equipo);
