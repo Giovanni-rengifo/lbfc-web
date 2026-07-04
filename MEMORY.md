@@ -45,6 +45,18 @@ La URL `/exec` del script se pega en `index.html` → `const FUENTES` (antes era
 
 ⚠ **Gotcha de despliegue recurrente**: guardar el código del Apps Script (Ctrl+S) NO actualiza la URL ya publicada. Hace falta **Implementar → Administrar implementaciones → lápiz → Nueva versión → Implementar**. Usar "Nueva implementación" en vez de eso crea una URL distinta por error.
 
+## Convocatoria vía Google Form (2026-07-04)
+
+Reemplaza el tecleo manual 1x1 que hacía Giovanni tras la encuesta de WhatsApp. Jugador responde el Form → `apps-script-convocatoria-form.gs` (en este repo) escribe/actualiza su fila en `ASIGNACION_PAGOS`.
+
+**Aclaración importante**: este script es un proyecto de Apps Script **aparte, colgado del Form** — NO es el publicado `apps-script-lbfc2027.gs` ni vive en su mismo proyecto. La regla "solo lectura, sin excepciones" de `PRODUCT.md`/`CLAUDE.md` se refiere a **ese** script publicado y al dashboard; este es un flujo de captura distinto (mismo rol que ya cumple AppSheet), no una excepción a la regla.
+
+- **Cupo**: 24 convocados. Se recalcula el ranking completo de "Sí" de esa fecha en cada respuesta (no solo se agrega al final) — así un "No" libera cupo y promueve a quien seguía en espera.
+- **Prioridad/desempate**: Jerarquia (Presidente > Directivo > Familia > Golden Pass > Portero > Jugador), luego orden de llegada de la respuesta. **No replica el desempate por Saldo_Neto** de `Orden_Jerarquia` (AppSheet) porque depende de `PAGOS` — esa hoja sigue completamente fuera de alcance, incluso para scripts internos que nunca exponen nada al público.
+- **Identificación del jugador**: el Form tiene un desplegable "¿Quién eres?" con formato `Nombre (ID_Jugador)`, generado por `actualizarListaJugadores()` (correr a mano cuando entre un jugador nuevo — JUGADORES no tiene Email/Telefono, así que no hay forma de poblarlo de otra manera).
+- **Aviso**: sin presupuesto para bot de WhatsApp ni datos de contacto por jugador. `enviarResumenConvocatoria()` le manda a Giovanni (no a los jugadores) un correo con el texto listo para pegar en el grupo — pensado como activador diario, no por cada respuesta (evita spam). "Avisar alineación lista" queda fuera de este alcance (paso distinto y posterior).
+- **Pendiente**: Giovanni tiene que crear el Form a mano y desplegar el script (instrucciones de montaje en la cabecera del .gs) — no confirmado en vivo todavía.
+
 ## Estructura de MOCK_DATA (espeja las Sheets reales 2027)
 
 ```js
