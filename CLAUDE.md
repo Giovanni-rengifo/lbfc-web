@@ -14,7 +14,7 @@ Dashboard deportivo estático de Los Bigotes F.C. (club amateur, fundado 2009, d
 
 ## Reglas absolutas
 
-1. **SOLO LECTURA**: la página jamás escribe en ninguna Google Sheet. No agregar código que haga POST/PUT ni use APIs de escritura. El Apps Script publicado (`apps-script-lbfc2027.gs`) también es de solo lectura — nunca agregarle una función que modifique la Sheet.
+1. **SOLO LECTURA**: la página jamás escribe en ninguna Google Sheet. No agregar código que haga POST/PUT ni use APIs de escritura. El Apps Script publicado (`apps-script-lbfc2027.gs`) también es de solo lectura — nunca agregarle una función que modifique la Sheet. (Esta regla es sobre la página y ese script publicado — no alcanza a `apps-script-convocatoria-form.gs`, un proyecto de Apps Script aparte que sí escribe a propósito; ver sección debajo.)
 2. **DATOS FINANCIEROS PRIVADOS**: de `ASIGNACION_PAGOS` solo se usan `ID_Jugador`, `Nombre_Jugador`, `Fecha_Partido`, `Tipo_Asignacion`. Los campos `Monto`, `VIP`, `Perdonado` y `Registro_Cancelado` NUNCA se solicitan, almacenan, loguean ni muestran — ni siquiera en datos mock o comentarios. La hoja `PAGOS` (montos, forma de pago, comprobantes) está completamente fuera de alcance: ni se lee ni se cachea.
 3. Sin login, sin cookies, sin tracking. Acceso público por link.
 
@@ -27,6 +27,10 @@ La Sheet real (`LBFC Web App 2027`) es **nativa de Google**, no un .xlsx conecta
 3. `cargarDatos()` hace `fetch(FUENTES)` y pasa el resultado por `aplicarDatos()`; `sanearAsignaciones()` vuelve a filtrar Asignacion_Pagos como defensa extra aunque el script ya lo haga.
 
 Sin `FUENTES` configurada → datos mock (desarrollo), sin avisos. Si el `fetch` falla → mock + aviso "Sin conexión con la Sheet".
+
+## Cómo se escribe la convocatoria (Form aparte, no rompe la regla de solo lectura)
+
+`apps-script-convocatoria-form.gs` es un proyecto de Apps Script **aparte, colgado de un Google Form** — no de la Sheet, no del script publicado de arriba. Cada jugador responde el Form y el script escribe/actualiza su fila en `ASIGNACION_PAGOS` (cupo 24, prioridad por Jerarquia, sin tocar `PAGOS`). Reemplaza el tecleo manual 1x1 que hacía Giovanni. Detalle completo (decisiones, cupo, prioridad, aviso) en `MEMORY.md`.
 
 ## Lógica de negocio (resumen)
 

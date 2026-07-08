@@ -27,7 +27,7 @@ Los equipos internos **Rojo** y **Azul** rotan cada partido — no son equipos f
 
 ## Qué NO hace
 
-- **NUNCA escribe en ninguna Sheet** — solo lectura, sin excepciones (ni la web ni el Apps Script tienen código de escritura).
+- **La web (`index.html`) y su Apps Script publicado (`apps-script-lbfc2027.gs`) NUNCA escriben en ninguna Sheet** — solo lectura, sin excepciones. (Existe un script aparte, `apps-script-convocatoria-form.gs`, colgado de un Google Form, que sí escribe a propósito — reemplaza el tecleo manual de convocatoria. No es parte de la web ni del script publicado; ver `MEMORY.md`.)
 - **NUNCA muestra datos financieros**: de `ASIGNACION_PAGOS` solo se usan `ID_Jugador`, `Nombre_Jugador`, `Fecha_Partido`, `Tipo_Asignacion`. `Monto`, `VIP`, `Perdonado`, `Registro_Cancelado` nunca se traen ni se renderizan. La hoja `PAGOS` (montos, forma de pago) está completamente fuera de alcance.
 - No tiene login ni cuentas — acceso público por link.
 - No usa frameworks ni backend — HTML/CSS/JS vanilla, archivo estático.
