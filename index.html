@@ -3756,8 +3756,16 @@ function sanearComunicados(filas) {
 // Sanea TORNEO: solo Nombre/Pertenencia/Arquero/Equipo/Pagado. Monto y
 // Forma_Pago NUNCA se almacenan aunque el script los trajera por error.
 function sanearTorneo(filas) {
+  // Defensa extra: un jugador aparece una sola vez (y por tanto en un solo equipo); gana la primera fila
+  const vistos = new Set();
   return filas
     .filter(f => f && String(campo(f, "nombre_jugador")).trim() !== "")
+    .filter(f => {
+      const k = normalizar(String(campo(f, "nombre_jugador")).trim());
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    })
     .map(f => ({
       Nombre: String(campo(f, "nombre_jugador")).trim(),
       Invitado: normalizar(String(campo(f, "pertenencia"))) === "invitado",
