@@ -3463,11 +3463,25 @@ function renderTorneoLista() {
       }).join("")
     : '<p class="torneo-aviso">Nadie coincide con esa búsqueda.</p>';
 }
+// El torneo es anual: la pestaña solo existe hasta esta fecha (inclusive, hora de
+// Colombia). Cada año se actualiza esta fecha (y se cargan los jugadores nuevos).
+const TORNEO_VISIBLE_HASTA = "2026-12-21";
+function torneoVigente() {
+  const hoy = new Date().toLocaleDateString("en-CA", { timeZone: "America/Bogota" });
+  return hoy <= TORNEO_VISIBLE_HASTA;
+}
+let _torneoMostrado = false;
 function renderTorneo() {
   const tab = document.getElementById("tab-torneo");
   const lista = MOCK_DATA.torneo || [];
-  if (!lista.length) { tab.style.display = "none"; return; }
+  if (!lista.length || !torneoVigente()) { tab.style.display = "none"; return; }
   tab.style.display = "";
+  // Al abrir la app durante el torneo, esta pestaña es la primera que se ve
+  // (salvo que haya un comunicado vigente, que tiene prioridad)
+  if (!_torneoMostrado) {
+    _torneoMostrado = true;
+    if (document.getElementById("tab-comunicados").style.display === "none") irAVista("torneo");
+  }
 
   const equipos = new Set(lista.filter(j => !sinEquipo(j.Equipo)).map(j => j.Equipo)).size;
   const pagaron = lista.filter(j => j.Pagado).length;
