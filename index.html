@@ -165,6 +165,29 @@ nav::-webkit-scrollbar { display: none; }
 .badge.debe { background: var(--color-secondary); color: var(--color-text-light); }
 .badge.arquero { background: transparent; border: 1px solid var(--color-gold); color: var(--color-gold); }
 .torneo-aviso { font-size: .78rem; color: var(--text-dim); font-style: italic; margin: .2rem 0 0; }
+.torneo-sub { font-size: .76rem; color: var(--text-dim); margin-top: .1rem; }
+.torneo-sub b { color: var(--color-parchment); font-weight: 600; }
+.torneo-buscar {
+  width: 100%; box-sizing: border-box; margin: .8rem 0 .2rem;
+  background: var(--surface); color: var(--color-text-light);
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: .6rem .8rem; font: inherit; font-size: .9rem;
+}
+.torneo-buscar:focus { outline: none; border-color: var(--color-gold); }
+/* Color de cada equipo: borde lateral + tinte en la fila, y color en su título */
+:root {
+  --eq-rojo: #C45050; --eq-azul: #4E8CAC; --eq-amarillo: #D9B72B; --eq-verde: #5E9B5C; --eq-blanco: #F0E6CC;
+}
+.torneo-fila.eq-blanco   { border-left: 4px solid var(--eq-blanco);   background: rgba(240, 230, 204, .13); }
+.section-label.eq-blanco { color: var(--eq-blanco); }
+.torneo-fila.eq-rojo     { border-left: 4px solid var(--eq-rojo);     background: rgba(196, 80, 80, .16); }
+.torneo-fila.eq-azul     { border-left: 4px solid var(--eq-azul);     background: rgba(78, 140, 172, .18); }
+.torneo-fila.eq-amarillo { border-left: 4px solid var(--eq-amarillo); background: rgba(217, 183, 43, .16); }
+.torneo-fila.eq-verde    { border-left: 4px solid var(--eq-verde);    background: rgba(94, 155, 92, .18); }
+.section-label.eq-rojo     { color: var(--eq-rojo); }
+.section-label.eq-azul     { color: var(--eq-azul); }
+.section-label.eq-amarillo { color: var(--eq-amarillo); }
+.section-label.eq-verde    { color: var(--eq-verde); }
 
 /* ---------- Comunicado (banner llamativo) ---------- */
 .comunicado-banner {
@@ -3389,39 +3412,83 @@ function esVerdadero(v) {
   if (v === true) return true;
   return ["true", "y", "yes", "si", "verdadero", "1"].includes(normalizar(String(v == null ? "" : v)));
 }
+// Color del equipo según su nombre ("Rojo", "Equipo Azul", "Amarillo"...).
+// Si el nombre no menciona un color conocido, queda neutro.
+function colorEquipo(nombre) {
+  const n = normalizar(nombre || "");
+  const mapa = [["rojo", "rojo"], ["azul", "azul"], ["amarill", "amarillo"], ["verde", "verde"], ["blanco", "blanco"]];
+  const hit = mapa.find(([k]) => n.includes(k));
+  return hit ? hit[1] : "";
+}
+// "Pendiente" (o vacío) = todavía sin equipo; no cuenta como equipo.
+function sinEquipo(nombre) {
+  const n = normalizar(nombre || "");
+  return !n || n === "pendiente" || n.startsWith("sin_equipo");
+}
+let _torneoBusq = "";
+function renderTorneoLista() {
+  const lista = MOCK_DATA.torneo || [];
+  const q = normalizar(_torneoBusq.trim());
+  const visibles = !q ? lista : lista.filter(j =>
+    normalizar(j.Nombre).includes(q) || normalizar(j.InvitadoPor || "").includes(q));
+
+  const porEquipo = {};
+  visibles.forEach(j => {
+    const k = sinEquipo(j.Equipo) ? "" : j.Equipo;
+    (porEquipo[k] = porEquipo[k] || []).push(j);
+  });
+  const grupos = Object.keys(porEquipo).filter(k => k)
+    .sort((a, b) => a.localeCompare(b, "es", { numeric: true }))
+    .map(k => [k, porEquipo[k]]);
+  if (porEquipo[""]) grupos.push(["", porEquipo[""]]);
+
+  const fila = (j, color) => `
+    <div class="player-row torneo-fila${color ? " eq-" + color : ""}">
+      <div class="p-info">
+        <div class="p-name">${escHtml(j.Nombre)}${j.Arquero ? '<span class="badge arquero">Arquero</span>' : ""}</div>
+        <div class="torneo-sub">${j.Invitado
+          ? "Invitado" + (j.InvitadoPor ? " · lo invitó <b>" + escHtml(j.InvitadoPor) + "</b>" : "")
+          : "Club"}</div>
+      </div>
+      <span class="badge ${j.Pagado ? "pago" : "debe"}">${j.Pagado ? "Pagó" : "Debe"}</span>
+    </div>`;
+  const orden = (a, b) => (b.Arquero - a.Arquero) || a.Nombre.localeCompare(b.Nombre, "es");
+
+  document.getElementById("torneo-lista").innerHTML = grupos.length
+    ? grupos.map(([nombre, js]) => {
+        const color = nombre ? colorEquipo(nombre) : "";
+        return `
+      <div class="section-label${color ? " eq-" + color : ""}">${nombre ? escHtml(nombre) : "Sin equipo asignado"}<span class="count">(${js.length})</span></div>
+      <div class="card">${js.slice().sort(orden).map(j => fila(j, color)).join("")}</div>`;
+      }).join("")
+    : '<p class="torneo-aviso">Nadie coincide con esa búsqueda.</p>';
+}
 function renderTorneo() {
   const tab = document.getElementById("tab-torneo");
   const lista = MOCK_DATA.torneo || [];
   if (!lista.length) { tab.style.display = "none"; return; }
   tab.style.display = "";
 
-  const porEquipo = {};
-  lista.forEach(j => { (porEquipo[j.Equipo] = porEquipo[j.Equipo] || []).push(j); });
-  const grupos = Object.keys(porEquipo).filter(k => k)
-    .sort((a, b) => a.localeCompare(b, "es", { numeric: true }))
-    .map(k => [k, porEquipo[k]]);
-  if (porEquipo[""]) grupos.push(["Sin equipo asignado", porEquipo[""]]);
-
+  const equipos = new Set(lista.filter(j => !sinEquipo(j.Equipo)).map(j => j.Equipo)).size;
   const pagaron = lista.filter(j => j.Pagado).length;
-  const fila = j => `
-    <div class="player-row torneo-fila">
-      <div class="p-info"><div class="p-name">${escHtml(j.Nombre)}${j.Arquero ? '<span class="badge arquero">Arquero</span>' : ""}${j.Invitado ? '<span class="badge">Invitado</span>' : ""}</div></div>
-      <span class="badge ${j.Pagado ? "pago" : "debe"}">${j.Pagado ? "Pagó" : "Debe"}</span>
-    </div>`;
-  const orden = (a, b) => (b.Arquero - a.Arquero) || a.Nombre.localeCompare(b.Nombre, "es");
 
   document.getElementById("torneo-content").innerHTML = `
     <div class="view-title">Torneo anual</div>
     <p class="view-sub">Equipos y estado de pago del torneo</p>
     <div class="torneo-resumen">
       <div class="torneo-dato"><b>${lista.length}</b>Jugadores</div>
-      <div class="torneo-dato"><b>${grupos.filter(g => g[0] !== "Sin equipo asignado").length}</b>Equipos</div>
+      <div class="torneo-dato"><b>${equipos}</b>Equipos</div>
       <div class="torneo-dato"><b>${pagaron} / ${lista.length}</b>Pagaron</div>
     </div>
     <p class="torneo-aviso">Este pago es solo del torneo y no afecta el saldo del club.</p>
-    ${grupos.map(([nombre, js]) => `
-      <div class="section-label">${escHtml(nombre)}<span class="count">(${js.length})</span></div>
-      <div class="card">${js.slice().sort(orden).map(fila).join("")}</div>`).join("")}`;
+    <input type="search" id="torneo-buscar" class="torneo-buscar" placeholder="Buscar jugador o quién lo invitó…"
+      aria-label="Buscar jugador del torneo" value="${escHtml(_torneoBusq)}" autocomplete="off">
+    <div id="torneo-lista"></div>`;
+  document.getElementById("torneo-buscar").addEventListener("input", e => {
+    _torneoBusq = e.target.value;
+    renderTorneoLista();
+  });
+  renderTorneoLista();
 }
 
 function renderTodo() {
@@ -3694,6 +3761,7 @@ function sanearTorneo(filas) {
     .map(f => ({
       Nombre: String(campo(f, "nombre_jugador")).trim(),
       Invitado: normalizar(String(campo(f, "pertenencia"))) === "invitado",
+      InvitadoPor: String(campo(f, "invitado_por") || "").trim(),
       Arquero: esVerdadero(campo(f, "es_arquero")),
       Equipo: String(campo(f, "equipo") || "").trim(),
       Pagado: esVerdadero(campo(f, "pagado"))

@@ -45,7 +45,7 @@ var CAMPOS_ASIGNACION_PAGOS = ["id_jugador", "nombre_jugador", "fecha_partido", 
 var TORNEO_SHEET_ID = "1mD0TyIpGx3pNdl6tfAhPYJCJ2d-cfkz4NR-U7droxBY";
 var TORNEO_HOJA = "TORNEO_JUGADORES";
 // Solo estos campos salen. Forma_Pago y Monto quedan fuera a propósito.
-var CAMPOS_TORNEO = ["nombre_jugador", "pertenencia", "es_arquero", "equipo", "pagado"];
+var CAMPOS_TORNEO = ["nombre_jugador", "pertenencia", "es_arquero", "equipo", "pagado", "invitado_por"];
 
 function doGet() {
   var libro = SpreadsheetApp.getActiveSpreadsheet();
@@ -89,7 +89,8 @@ function torneoPublico() {
           Pertenencia: indices[1] === -1 ? "" : String(f[indices[1]] || ""),
           Es_Arquero: indices[2] === -1 ? false : esVerdadero(f[indices[2]]),
           Equipo: indices[3] === -1 ? "" : String(f[indices[3]] || "").trim(),
-          Pagado: indices[4] === -1 ? false : esVerdadero(f[indices[4]])
+          Pagado: indices[4] === -1 ? false : esVerdadero(f[indices[4]]),
+          Invitado_Por: indices[5] === -1 ? "" : String(f[indices[5]] || "").trim()
         };
       });
   } catch (err) {
