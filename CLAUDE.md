@@ -16,6 +16,7 @@ Dashboard deportivo estático de Los Bigotes F.C. (club amateur, fundado 2009, d
 
 1. **SOLO LECTURA**: la página jamás escribe en ninguna Google Sheet. No agregar código que haga POST/PUT ni use APIs de escritura. El Apps Script publicado (`apps-script-lbfc2027.gs`) también es de solo lectura — nunca agregarle una función que modifique la Sheet. (Esta regla es sobre la página y ese script publicado — no alcanza a `apps-script-convocatoria-form.gs`, un proyecto de Apps Script aparte que sí escribe a propósito; ver sección debajo.)
 2. **DATOS FINANCIEROS PRIVADOS**: de `ASIGNACION_PAGOS` solo se usan `ID_Jugador`, `Nombre_Jugador`, `Fecha_Partido`, `Tipo_Asignacion`. Los campos `Monto`, `VIP`, `Perdonado` y `Registro_Cancelado` NUNCA se solicitan, almacenan, loguean ni muestran — ni siquiera en datos mock o comentarios. La hoja `PAGOS` (montos, forma de pago, comprobantes) está completamente fuera de alcance: ni se lee ni se cachea.
+   **Única excepción (decidida por Giovanni, 14-dic-2026): el TORNEO anual.** Vive en una Sheet aparte ("LBFC Torneo 2026", hoja `TORNEO_JUGADORES`), sin relación con `PAGOS`/`ASIGNACION_PAGOS`, y su dinero no se mezcla con el del club. De ahí la web muestra equipos, jugadores y el estado **Pagó / Debe** — nada más: `Monto` y `Forma_Pago` del torneo tampoco se leen ni se muestran. La excepción no se extiende a ningún otro dato financiero.
 3. Sin login, sin cookies, sin tracking. Acceso público por link.
 
 ## Cómo leer los datos (decisión final: en vivo vía Apps Script)

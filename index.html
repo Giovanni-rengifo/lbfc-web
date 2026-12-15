@@ -34,6 +34,7 @@
   --azul-team: #24506A;  /* bloque del Equipo Azul, distinguible del fondo */
   --azul-chip: #4E8CAC;  /* texto/markers del Azul sobre oscuro */
   --rojo-chip: #C45050;  /* texto/markers del Rojo sobre oscuro */
+  --color-verde: #3B6B3A; /* estado "pagó" del torneo (relleno sólido) */
   --line:      rgba(232, 213, 163, .14);
   --text-dim:  rgba(240, 230, 204, .62);
 
@@ -137,6 +138,33 @@ nav::-webkit-scrollbar { display: none; }
 .tab.active { color: var(--color-gold); border-bottom-color: var(--color-gold); }
 .tab-comunicado { color: var(--color-gold); }
 .tab-comunicado:not(.active) { border-bottom-color: rgba(201,168,76,.4); }
+.tab-torneo { color: var(--color-gold); }
+.tab-torneo:not(.active) { border-bottom-color: rgba(201,168,76,.4); }
+
+/* ---------- Torneo anual (evento aparte, ver TORNEO en el Apps Script) ---------- */
+.torneo-resumen {
+  display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 .4rem;
+}
+.torneo-dato {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: .45rem .8rem;
+  font-size: .78rem;
+  color: var(--text-dim);
+}
+.torneo-dato b {
+  display: block;
+  font-family: var(--font-title);
+  font-size: 1.05rem;
+  color: var(--color-text-light);
+}
+.torneo-fila { cursor: default; }
+.torneo-fila:hover { background: transparent; }
+.badge.pago { background: var(--color-verde); color: var(--color-text-light); }
+.badge.debe { background: var(--color-secondary); color: var(--color-text-light); }
+.badge.arquero { background: transparent; border: 1px solid var(--color-gold); color: var(--color-gold); }
+.torneo-aviso { font-size: .78rem; color: var(--text-dim); font-style: italic; margin: .2rem 0 0; }
 
 /* ---------- Comunicado (banner llamativo) ---------- */
 .comunicado-banner {
@@ -1355,6 +1383,7 @@ details[open] > .info-body > div { padding-bottom: .5rem; }
 <div class="nav-outer">
 <nav id="nav">
   <button class="tab tab-comunicado" data-view="comunicados" id="tab-comunicados" style="display:none">Comunicado</button>
+  <button class="tab tab-torneo" data-view="torneo" id="tab-torneo" style="display:none">Torneo</button>
   <button class="tab active" data-view="convocatoria">Convocatoria</button>
   <button class="tab" data-view="alineacion">Alineación</button>
   <button class="tab" data-view="jugadores">Jugadores</button>
@@ -1368,6 +1397,11 @@ details[open] > .info-body > div { padding-bottom: .5rem; }
   <!-- Vista 0: Comunicado -->
   <section class="view" id="view-comunicados">
     <div class="comunicado-banner" id="comunicado-banner"></div>
+  </section>
+
+  <!-- Vista: Torneo anual (se oculta si no hay datos en la Sheet del torneo) -->
+  <section class="view" id="view-torneo">
+    <div id="torneo-content"></div>
   </section>
 
   <!-- Vista 1: Convocatoria -->
@@ -1636,6 +1670,11 @@ const MOCK_DATA = {
 
   // Comunicado activo (vacío = no se muestra la pestaña). Ver COMUNICADOS.
   comunicados: [],
+
+  // Torneo anual: jugadores y equipos de la Sheet aparte "LBFC Torneo".
+  // Vacío = no se muestra la pestaña. Solo Nombre/Pertenencia/Arquero/
+  // Equipo/Pagado — Monto y Forma_Pago nunca llegan acá.
+  torneo: [],
 
   asistencia: [
     // Partido 1
@@ -3175,7 +3214,7 @@ navEl.addEventListener("click", e => {
     const dx = e.changedTouches[0].clientX - x0;
     const dy = e.changedTouches[0].clientY - y0;
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
-    const tabs = [...document.querySelectorAll('.tab')];
+    const tabs = [...document.querySelectorAll('.tab')].filter(t => t.style.display !== 'none');
     const idx = tabs.findIndex(t => t.classList.contains('active'));
     const sig = dx < 0 ? idx + 1 : idx - 1;
     if (sig >= 0 && sig < tabs.length) tabs[sig].click();
@@ -3337,8 +3376,57 @@ function renderComunicado() {
   if (!_comunicadoMostrado) { _comunicadoMostrado = true; irAVista("comunicados"); }
 }
 
+// ---- Vista: Torneo anual ----
+// Evento aparte, con Sheet propia. Aquí SÍ se muestra el estado de pago
+// (Pagó / Debe) por decisión de Giovanni (14-dic-2026), solo para el torneo:
+// el dinero del torneo no se mezcla con PAGOS del club. Nunca montos ni
+// forma de pago. Sin datos → pestaña oculta.
+function escHtml(t) {
+  return String(t == null ? "" : t).replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+function esVerdadero(v) {
+  if (v === true) return true;
+  return ["true", "y", "yes", "si", "verdadero", "1"].includes(normalizar(String(v == null ? "" : v)));
+}
+function renderTorneo() {
+  const tab = document.getElementById("tab-torneo");
+  const lista = MOCK_DATA.torneo || [];
+  if (!lista.length) { tab.style.display = "none"; return; }
+  tab.style.display = "";
+
+  const porEquipo = {};
+  lista.forEach(j => { (porEquipo[j.Equipo] = porEquipo[j.Equipo] || []).push(j); });
+  const grupos = Object.keys(porEquipo).filter(k => k)
+    .sort((a, b) => a.localeCompare(b, "es", { numeric: true }))
+    .map(k => [k, porEquipo[k]]);
+  if (porEquipo[""]) grupos.push(["Sin equipo asignado", porEquipo[""]]);
+
+  const pagaron = lista.filter(j => j.Pagado).length;
+  const fila = j => `
+    <div class="player-row torneo-fila">
+      <div class="p-info"><div class="p-name">${escHtml(j.Nombre)}${j.Arquero ? '<span class="badge arquero">Arquero</span>' : ""}${j.Invitado ? '<span class="badge">Invitado</span>' : ""}</div></div>
+      <span class="badge ${j.Pagado ? "pago" : "debe"}">${j.Pagado ? "Pagó" : "Debe"}</span>
+    </div>`;
+  const orden = (a, b) => (b.Arquero - a.Arquero) || a.Nombre.localeCompare(b.Nombre, "es");
+
+  document.getElementById("torneo-content").innerHTML = `
+    <div class="view-title">Torneo anual</div>
+    <p class="view-sub">Equipos y estado de pago del torneo</p>
+    <div class="torneo-resumen">
+      <div class="torneo-dato"><b>${lista.length}</b>Jugadores</div>
+      <div class="torneo-dato"><b>${grupos.filter(g => g[0] !== "Sin equipo asignado").length}</b>Equipos</div>
+      <div class="torneo-dato"><b>${pagaron} / ${lista.length}</b>Pagaron</div>
+    </div>
+    <p class="torneo-aviso">Este pago es solo del torneo y no afecta el saldo del club.</p>
+    ${grupos.map(([nombre, js]) => `
+      <div class="section-label">${escHtml(nombre)}<span class="count">(${js.length})</span></div>
+      <div class="card">${js.slice().sort(orden).map(fila).join("")}</div>`).join("")}`;
+}
+
 function renderTodo() {
   renderComunicado();
+  renderTorneo();
   renderConvocatoria();
   renderAlineacion();
   renderEstadisticas();
@@ -3598,8 +3686,23 @@ function sanearComunicados(filas) {
     }));
 }
 
+// Sanea TORNEO: solo Nombre/Pertenencia/Arquero/Equipo/Pagado. Monto y
+// Forma_Pago NUNCA se almacenan aunque el script los trajera por error.
+function sanearTorneo(filas) {
+  return filas
+    .filter(f => f && String(campo(f, "nombre_jugador")).trim() !== "")
+    .map(f => ({
+      Nombre: String(campo(f, "nombre_jugador")).trim(),
+      Invitado: normalizar(String(campo(f, "pertenencia"))) === "invitado",
+      Arquero: esVerdadero(campo(f, "es_arquero")),
+      Equipo: String(campo(f, "equipo") || "").trim(),
+      Pagado: esVerdadero(campo(f, "pagado"))
+    }));
+}
+
 // Vuelca el JSON {Hoja: [filas]} sobre los datos activos
 function aplicarDatos(json) {
+  if (Array.isArray(json.TORNEO)) MOCK_DATA.torneo = sanearTorneo(json.TORNEO);
   // Asignacion_Pagos (tolerante a tildes en el nombre de la pestaña)
   const claveAsig = Object.keys(json).find(k => normalizar(k).startsWith("asignacion_pagos"));
   if (claveAsig && Array.isArray(json[claveAsig])) {

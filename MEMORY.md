@@ -45,6 +45,15 @@ La URL `/exec` del script se pega en `index.html` → `const FUENTES` (antes era
 
 ⚠ **Gotcha de despliegue recurrente**: guardar el código del Apps Script (Ctrl+S) NO actualiza la URL ya publicada. Hace falta **Implementar → Administrar implementaciones → lápiz → Nueva versión → Implementar**. Usar "Nueva implementación" en vez de eso crea una URL distinta por error.
 
+## Torneo anual (2026-12-14)
+
+Evento anual aparte, con **Sheet propia** "LBFC Torneo 2026" (id `1mD0TyIpGx3pNdl6tfAhPYJCJ2d-cfkz4NR-U7droxBY`, hoja `TORNEO_JUGADORES`: ID_Jugador, Nombre_Jugador, Pertenencia Club/Invitado, Es_Arquero, Equipo, Pagado, Forma_Pago, Monto). Giovanni ingresa los datos desde una app de AppSheet aparte sobre esa Sheet; la web solo muestra.
+
+- **Excepción a la regla de privacidad**: el torneo muestra públicamente el estado Pagó/Debe (decisión expresa de Giovanni, el dinero del torneo no se mezcla con el del club). `Monto` y `Forma_Pago` siguen sin salir. Ver `CLAUDE.md`.
+- `apps-script-lbfc2027.gs`: `torneoPublico()` abre la Sheet del torneo con `openById` (solo lectura) y devuelve `TORNEO` con solo 5 campos (`CAMPOS_TORNEO`); si falla devuelve `[]` y el resto sale igual. Puede pedir **re-autorización** de permisos al guardar (primer uso de `openById`).
+- `index.html`: pestaña "Torneo" oculta por defecto (como Comunicado); aparece cuando `MOCK_DATA.torneo` tiene filas. `sanearTorneo()` + `renderTorneo()`. Equipos en orden natural ("Equipo 2" antes de "Equipo 10"), arqueros primero. El swipe entre pestañas ahora ignora las ocultas.
+- Cada torneo nuevo: duplicar la Sheet o vaciarla; si se duplica cambia el id → actualizar `TORNEO_SHEET_ID` y redesplegar.
+
 ## Convocatoria vía Google Form (2026-07-04)
 
 Reemplaza el tecleo manual 1x1 que hacía Giovanni tras la encuesta de WhatsApp. Jugador responde el Form → `apps-script-convocatoria-form.gs` (en este repo) escribe/actualiza su fila en `ASIGNACION_PAGOS`.

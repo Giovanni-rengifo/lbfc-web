@@ -18,6 +18,14 @@
  * (CAMPOS_JUGADORES). Jerarquia y VIP son internos de la directiva y
  * NUNCA salen de aquí, aunque la web tampoco los use.
  *
+ * TORNEO es otro caso especial: viene de una Sheet APARTE ("LBFC Torneo
+ * 2026", TORNEO_SHEET_ID), independiente de la principal — el dinero del
+ * torneo no se mezcla con PAGOS/ASIGNACION_PAGOS. Por decisión expresa de
+ * Giovanni (14-dic-2026) el estado de pago del torneo SÍ es público, pero
+ * solo ese: Monto y Forma_Pago NUNCA salen (lista CAMPOS_TORNEO). Solo
+ * lectura, como todo este script. Si la Sheet del torneo falla o no se
+ * puede abrir, el resto de la respuesta sale igual (TORNEO queda vacío).
+ *
  * ─── MONTAJE (una sola vez) ───
  * 1. Abrir la Sheet "LBFC Web App 2027" → Extensiones → Apps Script.
  * 2. Pegar este código y guardar.
@@ -32,6 +40,12 @@
 var HOJAS_PUBLICAS = ["ALINEACIONES", "EVENTOS", "PARTIDOS", "COMUNICADOS"];
 var CAMPOS_JUGADORES = ["id_jugador", "nombre_jugador", "posicion_jugador", "ubicacion"];
 var CAMPOS_ASIGNACION_PAGOS = ["id_jugador", "nombre_jugador", "fecha_partido", "tipo_asignacion"];
+
+// Sheet aparte del torneo anual (Google Sheet "LBFC Torneo 2026", pestaña TORNEO_JUGADORES)
+var TORNEO_SHEET_ID = "1mD0TyIpGx3pNdl6tfAhPYJCJ2d-cfkz4NR-U7droxBY";
+var TORNEO_HOJA = "TORNEO_JUGADORES";
+// Solo estos campos salen. Forma_Pago y Monto quedan fuera a propósito.
+var CAMPOS_TORNEO = ["nombre_jugador", "pertenencia", "es_arquero", "equipo", "pagado"];
 
 function doGet() {
   var libro = SpreadsheetApp.getActiveSpreadsheet();
@@ -48,9 +62,45 @@ function doGet() {
   var hojaAsig = libro.getSheetByName("ASIGNACION_PAGOS");
   if (hojaAsig) resultado.ASIGNACION_PAGOS = asignacionPagosPublica(hojaAsig);
 
+  resultado.TORNEO = torneoPublico();
+
   return ContentService
     .createTextOutput(JSON.stringify(resultado))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// Lee la Sheet aparte del torneo. Falla en silencio (devuelve []) para no
+// tumbar el resto de la respuesta si la Sheet no está o no hay permiso.
+function torneoPublico() {
+  try {
+    var hoja = SpreadsheetApp.openById(TORNEO_SHEET_ID).getSheetByName(TORNEO_HOJA);
+    if (!hoja) return [];
+    var valores = hoja.getDataRange().getValues();
+    if (valores.length < 2) return [];
+    var cabecera = valores.shift().map(normalizar);
+    var indices = CAMPOS_TORNEO.map(function (c) { return cabecera.indexOf(c); });
+    if (indices[0] === -1) return [];
+
+    return valores
+      .filter(function (f) { return String(f[indices[0]] || "").trim() !== ""; })
+      .map(function (f) {
+        return {
+          Nombre_Jugador: String(f[indices[0]]).trim(),
+          Pertenencia: indices[1] === -1 ? "" : String(f[indices[1]] || ""),
+          Es_Arquero: indices[2] === -1 ? false : esVerdadero(f[indices[2]]),
+          Equipo: indices[3] === -1 ? "" : String(f[indices[3]] || "").trim(),
+          Pagado: indices[4] === -1 ? false : esVerdadero(f[indices[4]])
+        };
+      });
+  } catch (err) {
+    return [];
+  }
+}
+
+// AppSheet puede escribir Yes/No como TRUE/FALSE, "Y"/"N" o "Sí"/"No"
+function esVerdadero(v) {
+  if (v === true) return true;
+  return ["true", "y", "yes", "si", "sí", "verdadero", "1"].indexOf(String(v).trim().toLowerCase()) !== -1;
 }
 
 // Solo los 4 campos públicos; Jerarquia y VIP nunca salen de aquí
