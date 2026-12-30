@@ -18,6 +18,11 @@
  * (CAMPOS_JUGADORES). Jerarquia y VIP son internos de la directiva y
  * NUNCA salen de aquí, aunque la web tampoco los use.
  *
+ * CONVOCATORIA (decisión de Giovanni, 29-dic-2026): de cada convocado de la
+ * fecha vigente sí es público el puesto, cuántos partidos tiene a favor o
+ * debe, si tiene multa y si está sancionado. Se calcula aquí leyendo PAGOS,
+ * SANCIONES y PARAMETROS; ningún monto sale de este script.
+ *
  * TORNEO es otro caso especial: viene de una Sheet APARTE ("LBFC Torneo
  * 2026", TORNEO_SHEET_ID), independiente de la principal — el dinero del
  * torneo no se mezcla con PAGOS/ASIGNACION_PAGOS. Por decisión expresa de
@@ -37,7 +42,8 @@
  *    con solo sus 4 campos públicos por fila (sin Jerarquia/VIP/Monto/etc.).
  */
 
-var HOJAS_PUBLICAS = ["ALINEACIONES", "EVENTOS", "PARTIDOS", "COMUNICADOS"];
+var CUPO = 24;
+var HOJAS_PUBLICAS =["ALINEACIONES", "EVENTOS", "PARTIDOS", "COMUNICADOS"];
 var CAMPOS_JUGADORES = ["id_jugador", "nombre_jugador", "posicion_jugador", "ubicacion"];
 var CAMPOS_ASIGNACION_PAGOS = ["id_jugador", "nombre_jugador", "fecha_partido", "tipo_asignacion"];
 
@@ -63,6 +69,7 @@ function doGet() {
   if (hojaAsig) resultado.ASIGNACION_PAGOS = asignacionPagosPublica(hojaAsig);
 
   resultado.TORNEO = torneoPublico();
+  resultado.CONVOCATORIA = convocatoriaPublica(libro);
 
   return ContentService
     .createTextOutput(JSON.stringify(resultado))
@@ -157,6 +164,149 @@ function asignacionPagosPublica(hoja) {
         Tipo_Asignacion: String(f[indices[3]] || "")
       };
     });
+}
+
+// ─── Convocatoria ordenada (mismas reglas que las columnas de AppSheet) ───
+// Lee PAGOS, SANCIONES y PARAMETROS solo para calcular. Hacia afuera salen
+// únicamente conteos de partidos y marcas: NUNCA montos, fechas de pago,
+// turno ni Jerarquia. Solo la convocatoria de la fecha más reciente.
+function convocatoriaPublica(libro) {
+  var asig = filasDe(libro, "ASIGNACION_PAGOS").filter(function (a) {
+    return !esVerdadero(a.registro_cancelado);
+  });
+  var tipos = ["Convocado", "Lista de espera", "Partido"];
+  var fechas = asig
+    .filter(function (a) { return tipos.indexOf(String(a.tipo_asignacion)) !== -1; })
+    .map(function (a) { return comoFecha(a.fecha_partido); })
+    .sort();
+  if (!fechas.length) return [];
+  var fecha = fechas[fechas.length - 1];
+
+  var precio = 0;
+  filasDe(libro, "PARAMETROS").forEach(function (p) {
+    if (p.enlace === "Partido") precio = Number(p.valor) || 0;
+  });
+
+  var jerarquia = {};
+  filasDe(libro, "JUGADORES").forEach(function (j) { jerarquia[j.id_jugador] = j.jerarquia; });
+
+  var cobrado = {}, multas = {};
+  asig.forEach(function (a) {
+    if (esVerdadero(a.perdonado)) return;
+    cobrado[a.id_jugador] = (cobrado[a.id_jugador] || 0) + (Number(a.monto) || 0);
+  });
+  var sanciones = filasDe(libro, "SANCIONES");
+  sanciones.forEach(function (s) {
+    if (s.tipo_sancion !== "Multa") return;
+    var valor = Number(s.valor) || 0;
+    multas[s.id_jugador] = (multas[s.id_jugador] || 0) + valor;
+    cobrado[s.id_jugador] = (cobrado[s.id_jugador] || 0) + valor;
+  });
+
+  var pagos = {};
+  filasDe(libro, "PAGOS").forEach(function (p) {
+    (pagos[p.id_jugador] = pagos[p.id_jugador] || []).push({
+      fecha: comoFecha(p.fecha_pago), turno: Number(p.turno) || 0,
+      monto: Number(p.monto) || 0, fila: p._fila
+    });
+  });
+
+  // Partido anterior: la última fecha con alineación antes de esta convocatoria
+  var anterior = filasDe(libro, "ALINEACIONES")
+    .map(function (a) { return comoFecha(a.fecha_partido); })
+    .filter(function (f) { return f && f < fecha; })
+    .sort()
+    .pop();
+
+  function sancionado(id) {
+    if (!anterior) return false;
+    var roja = false, hasta = 0, antes = 0;
+    sanciones.forEach(function (s) {
+      if (s.id_jugador !== id) return;
+      var f = comoFecha(s.fecha_partido);
+      if (s.tipo_sancion === "Tarjeta roja" && f === anterior) roja = true;
+      if (s.tipo_sancion === "Tarjeta amarilla") {
+        if (f <= anterior) hasta++;
+        if (f < anterior) antes++;
+      }
+    });
+    return roja || Math.floor(hasta / 3) > Math.floor(antes / 3);
+  }
+
+  var rango = { "Presidente": 1, "Directivo": 2, "Familia": 3, "Golden Pass": 4, "Portero": 5 };
+
+  var lista = asig
+    .filter(function (a) {
+      return comoFecha(a.fecha_partido) === fecha && a.tipo_asignacion !== "Torneo";
+    })
+    .map(function (a) {
+      var id = a.id_jugador;
+      var propios = (pagos[id] || []).slice().sort(function (x, y) {
+        return x.fecha < y.fecha ? -1 : x.fecha > y.fecha ? 1 : x.fila - y.fila;
+      });
+      var total = 0, sinUsar = null;
+      propios.forEach(function (p) {
+        total += p.monto;
+        if (!sinUsar && p.monto > 0 && total > (cobrado[id] || 0)) sinUsar = p.fecha;
+      });
+      var turno = 0;
+      if (sinUsar) {
+        turno = Math.min.apply(null, propios
+          .filter(function (p) { return p.fecha === sinUsar && p.monto > 0; })
+          .map(function (p) { return p.turno; }));
+      }
+      var saldo = total - (cobrado[id] || 0);
+      var castigado = sancionado(id);
+      return {
+        id: id,
+        nombre: a.nombre_jugador,
+        tipo: String(a.tipo_asignacion),
+        saldo: saldo,
+        sancionado: castigado,
+        clave: [castigado ? 2 : saldo < 0 ? 1 : 0, rango[jerarquia[id]] || 6,
+                sinUsar || "9999-99-99", turno, a._fila]
+      };
+    });
+
+  lista.sort(function (x, y) {
+    for (var i = 0; i < x.clave.length; i++) {
+      if (x.clave[i] !== y.clave[i]) return x.clave[i] < y.clave[i] ? -1 : 1;
+    }
+    return 0;
+  });
+
+  return lista.map(function (j, i) {
+    var deficit = j.saldo < 0 ? -j.saldo : 0;
+    var multa = multas[j.id] || 0;
+    return {
+      ID_Jugador: j.id,
+      Nombre_Jugador: j.nombre,
+      Fecha_Partido: fecha,
+      Tipo_Asignacion: j.tipo,
+      Puesto: i + 1,
+      Estado: j.sancionado ? "sancionado" : i < CUPO ? "entra" : "espera",
+      A_Favor: precio && j.saldo > 0 ? Math.floor(j.saldo / precio) : 0,
+      Debe: precio && deficit > multa ? Math.ceil((deficit - multa) / precio) : 0,
+      Multa: deficit > 0 && multa > 0
+    };
+  });
+}
+
+// Filas de una hoja como objetos con cabeceras normalizadas (uso interno,
+// nunca se publican tal cual)
+function filasDe(libro, nombre) {
+  var hoja = libro.getSheetByName(nombre);
+  if (!hoja) return [];
+  var valores = hoja.getDataRange().getValues();
+  if (valores.length < 2) return [];
+  var cabecera = valores.shift().map(normalizar);
+  return valores
+    .map(function (f, i) {
+      var obj = { _fila: i };
+      cabecera.forEach(function (c, j) { obj[c] = f[j]; });
+      return obj;
+    })
+    .filter(function (o) { return o[cabecera[0]] !== "" && o[cabecera[0]] != null; });
 }
 
 // Tolerante a tildes y mayúsculas ("Fecha_Partido" vs "fecha_partido")

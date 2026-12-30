@@ -289,6 +289,10 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.4rem .9rem 3rem; min-height
 }
 .rc-pos { font-size: .68rem; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* Saldo en partidos / multa / sanción bajo el nombre */
+.rc-nota { font-size: .68rem; line-height: 1.3; color: var(--color-gold); }
+.rc-nota.alerta { color: var(--rojo-chip); font-weight: 600; }
+
 /* Lista de espera: claramente "en reserva" */
 .espera-card {
   background: transparent;
@@ -1691,6 +1695,10 @@ const MOCK_DATA = {
     { ID_Jugador: 23, Nombre_Jugador: "Hernán Quintero",   Fecha_Partido: "2026-06-14", Tipo_Asignacion: "Lista de espera" }
   ],
 
+  // Convocatoria ordenada que calcula el Apps Script: puesto y saldo en
+  // partidos (sin montos). Vacía = se muestra por Tipo_Asignacion.
+  convocatoria: [],
+
   // Comunicado activo (vacío = no se muestra la pestaña). Ver COMUNICADOS.
   comunicados: [],
 
@@ -2489,6 +2497,70 @@ function proximoDomingo() {
   return fechaISO(d);
 }
 
+// Texto bajo el nombre: saldo en partidos, multa o sanción
+function notaCupo(p) {
+  if (p.Estado === "sancionado") return { texto: "Sancionado", alerta: true };
+  const notas = [];
+  if (p.Debe) notas.push(`Debe ${p.Debe} ${p.Debe === 1 ? "partido" : "partidos"}`);
+  if (p.Multa) notas.push("Multa");
+  if (p.A_Favor) {
+    // Con cupo y sin cobrar todavía, uno de esos partidos es el de hoy
+    const usaHoy = p.Estado === "entra" && p.Tipo_Asignacion !== "Partido";
+    notas.push(`${p.A_Favor} a favor${usaHoy ? " · usa 1 hoy" : ""}`);
+  }
+  return { texto: notas.join(" · "), alerta: Boolean(p.Debe || p.Multa) };
+}
+
+// Convocatoria numerada con el orden que calcula el Apps Script
+function renderConvocatoriaOrdenada(filas) {
+  const pendientes = filas.filter(p => p.Tipo_Asignacion !== "Partido");
+  const entran = filas.filter(p => p.Estado === "entra");
+  const fuera = filas.filter(p => p.Estado !== "entra");
+
+  FUENTES_AC["conv-player"] = filas
+    .map(p => p.Nombre_Jugador)
+    .sort((a, b) => a.localeCompare(b, "es"));
+
+  const celda = (p, clase, claseNum) => {
+    const idEst = idPorNombre(p.Nombre_Jugador);
+    const nota = notaCupo(p);
+    return `
+      <div class="${clase}" data-nombre="${p.Nombre_Jugador}"
+           ${idEst ? `onclick="abrirPerfil('${idEst}')"` : ""}>
+        <div class="${claseNum}">${p.Puesto}</div>
+        <div class="rc-info">
+          <div class="rc-name">${p.Nombre_Jugador}</div>
+          <div class="rc-nota${nota.alerta ? " alerta" : ""}">${nota.texto}</div>
+        </div>
+      </div>`;
+  };
+
+  if (!pendientes.length) {
+    document.getElementById("label-convocados").textContent = "Convocatoria cerrada";
+    document.getElementById("lista-convocados").innerHTML = `
+      <div class="conv-cerrada">
+        <p>Los ${filas.length} convocados ya fueron asignados a su equipo y alineación.</p>
+        <button class="btn-ir-alineacion" onclick="irAVista('alineacion')">
+          Ver la alineación →
+        </button>
+      </div>`;
+  } else {
+    document.getElementById("label-convocados").innerHTML =
+      `Convocados <span class="count">(${entran.length} de 24)</span>`;
+    document.getElementById("lista-convocados").innerHTML = entran.length
+      ? `<div class="roster-grid">${entran.map(p => celda(p, "roster-cell", "avatar")).join("")}</div>`
+      : `<p class="empty-msg">Sin convocados aún.</p>`;
+  }
+
+  document.getElementById("label-espera").innerHTML =
+    `Lista de espera <span class="count">(${fuera.length})</span>`;
+  document.getElementById("lista-espera").innerHTML = fuera.length
+    ? fuera.map(p => celda(p, "espera-row", "espera-num")).join("")
+    : `<p class="empty-msg">Nadie en lista de espera.</p>`;
+
+  aplicarBusquedaConvocatoria();
+}
+
 // ---- Vista 1: Convocatoria ----
 function renderConvocatoria() {
   const domingo = proximoDomingo();
@@ -2513,6 +2585,9 @@ function renderConvocatoria() {
 
   // Hay datos → convocatoria vigente
   document.getElementById("conv-desc").textContent = "Jugadores convocados para el partido del:";
+
+  const ordenada = MOCK_DATA.convocatoria.filter(p => p.Fecha_Partido === domingo);
+  if (ordenada.length) return renderConvocatoriaOrdenada(ordenada);
   // "Convocado" → en convocatoria; "Lista de espera" → reserva;
   // "Partido" → ya fue asignado a una alineación (sale de esta vista)
   const convocados = deLaFecha.filter(p => p.Tipo_Asignacion === "Convocado");
@@ -3568,6 +3643,23 @@ function sanearAsignaciones(filas) {
     }));
 }
 
+// Solo puesto, estado y conteos de partidos: nada de montos
+function sanearConvocatoria(filas) {
+  return filas
+    .filter(f => f && campo(f, "id_jugador") !== "")
+    .map(f => ({
+      ID_Jugador: String(campo(f, "id_jugador")),
+      Nombre_Jugador: String(campo(f, "nombre_jugador")),
+      Fecha_Partido: aFechaISO(campo(f, "fecha_partido")),
+      Tipo_Asignacion: String(campo(f, "tipo_asignacion")),
+      Puesto: Number(campo(f, "puesto")) || 0,
+      Estado: String(campo(f, "estado")),
+      A_Favor: Number(campo(f, "a_favor")) || 0,
+      Debe: Number(campo(f, "debe")) || 0,
+      Multa: campo(f, "multa") === true
+    }));
+}
+
 async function fetchJson(url) {
   const resp = await fetch(url);
   if (!resp.ok) throw new Error("HTTP " + resp.status);
@@ -3801,6 +3893,7 @@ function aplicarDatos(json) {
     MOCK_DATA.asignacionPagos = sanearAsignaciones(json[claveAsig]);
   }
   if (esFormatoReal(json)) transformarDatosReales(json);
+  if (Array.isArray(json.CONVOCATORIA)) MOCK_DATA.convocatoria = sanearConvocatoria(json.CONVOCATORIA);
   if (Array.isArray(json.COMUNICADOS)) MOCK_DATA.comunicados = sanearComunicados(json.COMUNICADOS);
   indexarJugadores();
 }

@@ -17,6 +17,7 @@ Dashboard deportivo estático de Los Bigotes F.C. (club amateur, fundado 2009, d
 1. **SOLO LECTURA**: la página jamás escribe en ninguna Google Sheet. No agregar código que haga POST/PUT ni use APIs de escritura. El Apps Script publicado (`apps-script-lbfc2027.gs`) también es de solo lectura — nunca agregarle una función que modifique la Sheet. (Esta regla es sobre la página y ese script publicado — no alcanza a `apps-script-convocatoria-form.gs`, un proyecto de Apps Script aparte que sí escribe a propósito; ver sección debajo.)
 2. **DATOS FINANCIEROS PRIVADOS**: de `ASIGNACION_PAGOS` solo se usan `ID_Jugador`, `Nombre_Jugador`, `Fecha_Partido`, `Tipo_Asignacion`. Los campos `Monto`, `VIP`, `Perdonado` y `Registro_Cancelado` NUNCA se solicitan, almacenan, loguean ni muestran — ni siquiera en datos mock o comentarios. La hoja `PAGOS` (montos, forma de pago, comprobantes) está completamente fuera de alcance: ni se lee ni se cachea.
    **Única excepción (decidida por Giovanni, 14-dic-2026): el TORNEO anual.** Vive en una Sheet aparte ("LBFC Torneo 2026", hoja `TORNEO_JUGADORES`), sin relación con `PAGOS`/`ASIGNACION_PAGOS`, y su dinero no se mezcla con el del club. De ahí la web muestra equipos, jugadores y el estado **Pagó / Debe** — nada más: `Monto` y `Forma_Pago` del torneo tampoco se leen ni se muestran. La excepción no se extiende a ningún otro dato financiero.
+   **Segunda excepción (decidida por Giovanni, 29-dic-2026): la CONVOCATORIA 2027.** De quienes estén en la convocatoria vigente sí es público: puesto, número de partidos a favor, número de partidos que debe, si tiene multa y si está sancionado. El Apps Script publicado lo calcula leyendo `PAGOS`, `SANCIONES` y `PARAMETROS`; de ahí hacia afuera **nunca salen montos**, fechas de pago, turno, Jerarquia ni el motivo de la multa.
 3. Sin login, sin cookies, sin tracking. Acceso público por link.
 
 ## Cómo leer los datos (decisión final: en vivo vía Apps Script)
@@ -36,6 +37,7 @@ Sin `FUENTES` configurada → datos mock (desarrollo), sin avisos. Si el `fetch`
 ## Lógica de negocio (resumen)
 
 - **Convocatoria**: registros de `ASIGNACION_PAGOS` con la `Fecha_Partido` más reciente. `Tipo_Asignacion="Convocado"` → convocado; `"Lista de espera"` → reserva; `"Partido"` → ya asignado a una alineación (sale de la convocatoria); `"Torneo"` → no aplica. Si no queda nadie en Convocado/Lista de espera, mostrar "los convocados ya fueron asignados a equipo y alineación" con botón a la pestaña Alineación.
+- **Convocatoria 2027** (`CONVOCATORIA` del script; mismas reglas que las columnas de AppSheet): 24 cupos; orden Jerarquia → pago sin usar más antiguo → turno; con deuda o multa va detrás de todos (entra solo si sobran cupos); sancionado (roja en el partido anterior, o amarilla que completa 3) no entra.
 - **Alineación**: equipos Rojo/Azul del partido más reciente. Rojo y Azul **rotan cada partido** — no son equipos fijos. `Ubicacion` (Centro/Izquierda/Derecha) ordena a los jugadores dentro de su línea; el texto que se ve en la tarjeta es `Posicion_Jugador` directo.
 - Marcador siempre en orden **Rojo — Azul**.
 - Autogoles no cuentan como gol del jugador.
