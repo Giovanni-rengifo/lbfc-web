@@ -23,6 +23,9 @@
  * debe, si tiene multa y si está sancionado. Se calcula aquí leyendo PAGOS,
  * SANCIONES y PARAMETROS; ningún monto sale de este script.
  *
+ * A_FAVOR (decisión de Giovanni, 29-dic-2026): de quienes tienen saldo a
+ * favor sí es público el número de partidos y la fecha del último pago.
+ *
  * TORNEO es otro caso especial: viene de una Sheet APARTE ("LBFC Torneo
  * 2026", TORNEO_SHEET_ID), independiente de la principal — el dinero del
  * torneo no se mezcla con PAGOS/ASIGNACION_PAGOS. Por decisión expresa de
@@ -69,7 +72,9 @@ function doGet() {
   if (hojaAsig) resultado.ASIGNACION_PAGOS = asignacionPagosPublica(hojaAsig);
 
   resultado.TORNEO = torneoPublico();
-  resultado.CONVOCATORIA = convocatoriaPublica(libro);
+  var cuentas = cuentasDe(libro);
+  resultado.CONVOCATORIA = convocatoriaPublica(libro, cuentas);
+  resultado.A_FAVOR = aFavorPublico(libro, cuentas);
 
   return ContentService
     .createTextOutput(JSON.stringify(resultado))
@@ -166,14 +171,68 @@ function asignacionPagosPublica(hoja) {
     });
 }
 
+// ─── Cuentas por jugador (uso interno: nada de esto se publica tal cual) ───
+// Mismas reglas que Total_Pagado / Total_Cobrado de AppSheet: cobrado =
+// partidos no perdonados ni cancelados + multas.
+function cuentasDe(libro) {
+  var c = { precio: 0, cobrado: {}, multas: {}, pagos: {} };
+  c.asig = filasDe(libro, "ASIGNACION_PAGOS").filter(function (a) {
+    return !esVerdadero(a.registro_cancelado);
+  });
+  c.sanciones = filasDe(libro, "SANCIONES");
+
+  filasDe(libro, "PARAMETROS").forEach(function (p) {
+    if (p.enlace === "Partido") c.precio = Number(p.valor) || 0;
+  });
+  c.asig.forEach(function (a) {
+    if (esVerdadero(a.perdonado)) return;
+    c.cobrado[a.id_jugador] = (c.cobrado[a.id_jugador] || 0) + (Number(a.monto) || 0);
+  });
+  c.sanciones.forEach(function (s) {
+    if (s.tipo_sancion !== "Multa") return;
+    var valor = Number(s.valor) || 0;
+    c.multas[s.id_jugador] = (c.multas[s.id_jugador] || 0) + valor;
+    c.cobrado[s.id_jugador] = (c.cobrado[s.id_jugador] || 0) + valor;
+  });
+  filasDe(libro, "PAGOS").forEach(function (p) {
+    (c.pagos[p.id_jugador] = c.pagos[p.id_jugador] || []).push({
+      fecha: comoFecha(p.fecha_pago), turno: Number(p.turno) || 0,
+      monto: Number(p.monto) || 0, fila: p._fila
+    });
+  });
+  return c;
+}
+
+// ─── Jugadores con saldo a favor (pestaña Saldos) ───
+// Solo quienes tienen al menos un partido completo a favor: nombre, número
+// de partidos y fecha del último pago. Nunca el monto.
+function aFavorPublico(libro, c) {
+  if (!c.precio) return [];
+  return filasDe(libro, "JUGADORES")
+    .map(function (j) {
+      var total = 0, ultimo = "";
+      (c.pagos[j.id_jugador] || []).forEach(function (p) {
+        total += p.monto;
+        if (p.monto > 0 && p.fecha > ultimo) ultimo = p.fecha;
+      });
+      return {
+        ID_Jugador: j.id_jugador,
+        Nombre_Jugador: j.nombre_jugador,
+        A_Favor: Math.floor((total - (c.cobrado[j.id_jugador] || 0)) / c.precio),
+        Ultimo_Pago: ultimo
+      };
+    })
+    .filter(function (j) { return j.A_Favor >= 1; })
+    .sort(function (a, b) { return String(a.Nombre_Jugador).localeCompare(String(b.Nombre_Jugador), "es"); });
+}
+
 // ─── Convocatoria ordenada (mismas reglas que las columnas de AppSheet) ───
 // Lee PAGOS, SANCIONES y PARAMETROS solo para calcular. Hacia afuera salen
 // únicamente conteos de partidos y marcas: NUNCA montos, fechas de pago,
 // turno ni Jerarquia. Solo la convocatoria de la fecha más reciente.
-function convocatoriaPublica(libro) {
-  var asig = filasDe(libro, "ASIGNACION_PAGOS").filter(function (a) {
-    return !esVerdadero(a.registro_cancelado);
-  });
+function convocatoriaPublica(libro, cuentas) {
+  var asig = cuentas.asig, precio = cuentas.precio, sanciones = cuentas.sanciones;
+  var cobrado = cuentas.cobrado, multas = cuentas.multas, pagos = cuentas.pagos;
   var tipos = ["Convocado", "Lista de espera", "Partido"];
   var fechas = asig
     .filter(function (a) { return tipos.indexOf(String(a.tipo_asignacion)) !== -1; })
@@ -182,34 +241,8 @@ function convocatoriaPublica(libro) {
   if (!fechas.length) return [];
   var fecha = fechas[fechas.length - 1];
 
-  var precio = 0;
-  filasDe(libro, "PARAMETROS").forEach(function (p) {
-    if (p.enlace === "Partido") precio = Number(p.valor) || 0;
-  });
-
   var jerarquia = {};
   filasDe(libro, "JUGADORES").forEach(function (j) { jerarquia[j.id_jugador] = j.jerarquia; });
-
-  var cobrado = {}, multas = {};
-  asig.forEach(function (a) {
-    if (esVerdadero(a.perdonado)) return;
-    cobrado[a.id_jugador] = (cobrado[a.id_jugador] || 0) + (Number(a.monto) || 0);
-  });
-  var sanciones = filasDe(libro, "SANCIONES");
-  sanciones.forEach(function (s) {
-    if (s.tipo_sancion !== "Multa") return;
-    var valor = Number(s.valor) || 0;
-    multas[s.id_jugador] = (multas[s.id_jugador] || 0) + valor;
-    cobrado[s.id_jugador] = (cobrado[s.id_jugador] || 0) + valor;
-  });
-
-  var pagos = {};
-  filasDe(libro, "PAGOS").forEach(function (p) {
-    (pagos[p.id_jugador] = pagos[p.id_jugador] || []).push({
-      fecha: comoFecha(p.fecha_pago), turno: Number(p.turno) || 0,
-      monto: Number(p.monto) || 0, fila: p._fila
-    });
-  });
 
   // Partido anterior: la última fecha con alineación antes de esta convocatoria
   var anterior = filasDe(libro, "ALINEACIONES")

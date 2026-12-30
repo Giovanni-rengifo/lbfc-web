@@ -2,8 +2,8 @@
  * LBFC — Convocatoria vía Google Form
  * Reemplaza el tecleo manual 1x1 tras la encuesta de WhatsApp: cada jugador
  * responde el Form y este script escribe/actualiza su fila en
- * ASIGNACION_PAGOS, decidiendo solo Convocado vs Lista de espera según
- * cupo y jerarquía.
+ * ASIGNACION_PAGOS, decidiendo solo Convocado vs Lista de espera con las
+ * mismas reglas de AppSheet (2027).
  *
  * Proyecto de Apps Script APARTE, colgado del FORM — NO de la Sheet, NO del
  * publicado apps-script-lbfc2027.gs. Así nunca hay riesgo de tocar el
@@ -11,9 +11,10 @@
  * sin excepciones, como dice PRODUCT.md — este es un script distinto, para
  * un propósito distinto, igual que ya existe AppSheet para capturar datos).
  *
- * Solo lee/escribe los 4 campos públicos de ASIGNACION_PAGOS (ID_Jugador,
- * Nombre_Jugador, Fecha_Partido, Tipo_Asignacion) y Nombre_Jugador/Jerarquia
- * de JUGADORES. NUNCA toca PAGOS ni Monto/VIP/Perdonado/Registro_Cancelado.
+ * Solo ESCRIBE en ASIGNACION_PAGOS (ID_Asignacion, ID_Jugador,
+ * Nombre_Jugador, Fecha_Partido, Tipo_Asignacion). Para ordenar LEE PAGOS,
+ * SANCIONES, ALINEACIONES y los cobros (decisión de Giovanni, 29-dic-2026);
+ * ningún monto se escribe, se envía ni se muestra.
  *
  * ─── MONTAJE (una sola vez) ───
  * 1. Crear el Form a mano con 2 preguntas (el texto debe ser EXACTO, el
@@ -37,10 +38,12 @@
  * 7. Probar respondiendo el Form una vez y revisar que la fila aparezca en
  *    ASIGNACION_PAGOS con el Tipo_Asignacion correcto.
  *
- * Nota sobre prioridad: el desempate por Saldo_Neto que usa Orden_Jerarquia
- * en AppSheet NO se replica aquí — depende de PAGOS, fuera de alcance para
- * cualquier script de este proyecto. Aquí el desempate dentro de una misma
- * Jerarquia es el orden de llegada de la respuesta.
+ * ─── ORDEN ───
+ *   1. Sancionado (roja en el partido anterior, o amarilla que completa 3):
+ *      no entra.
+ *   2. Con deuda (multas incluidas): detrás de todos, entra si sobran cupos.
+ *   3. Jerarquia → pago sin usar más antiguo → turno → orden de respuesta.
+ *   Quien ya está como "Partido" ocupa cupo y no se vuelve a tocar.
  */
 
 var SHEET_ID = "1QVvVeKqW-rUhagvWi0gLftwpf-JkJ97JWPU29tb0Hag";
@@ -50,8 +53,7 @@ var CORREO_ADMIN = "giovanni.rengifo@gmail.com";
 var PREGUNTA_JUGADOR = "¿Quién eres?";
 var PREGUNTA_RESPUESTA = "¿Vas a jugar este domingo?";
 
-// Menor número = mayor prioridad. Sin desempate por dinero (ver nota arriba);
-// dentro del mismo nivel desempata el orden de llegada de la respuesta.
+// Menor número = mayor prioridad
 var ORDEN_JERARQUIA = {
   "Presidente": 1,
   "Directivo": 2,
@@ -67,19 +69,29 @@ function alRecibirRespuesta(e) {
   var idJugador = extraerId(nombreConId);
   if (!idJugador) return;
 
-  var libro = SpreadsheetApp.openById(SHEET_ID);
-  var hojaAsig = libro.getSheetByName("ASIGNACION_PAGOS");
-  var hojaJug = libro.getSheetByName("JUGADORES");
-  var fecha = proximoDomingo();
+  // Dos respuestas al tiempo no deben pisarse
+  var candado = LockService.getScriptLock();
+  candado.waitLock(30000);
+  try {
+    var libro = SpreadsheetApp.openById(SHEET_ID);
+    var hojaAsig = libro.getSheetByName("ASIGNACION_PAGOS");
+    var fecha = proximoDomingo();
 
-  quitarFila(hojaAsig, idJugador, fecha);
+    quitarFila(hojaAsig, idJugador, fecha);
 
-  if (esSi(respuesta)) {
-    var jugador = buscarJugador(hojaJug, idJugador);
-    if (jugador) agregarFila(hojaAsig, idJugador, jugador.nombre, fecha);
+    var yaJuega = filasDe(libro, "ASIGNACION_PAGOS").some(function (a) {
+      return String(a.id_jugador) === idJugador && comoFecha(a.fecha_partido) === fecha
+        && a.tipo_asignacion === "Partido" && !esVerdadero(a.registro_cancelado);
+    });
+    if (esSi(respuesta) && !yaJuega) {
+      var jugador = buscarJugador(libro.getSheetByName("JUGADORES"), idJugador);
+      if (jugador) agregarFila(hojaAsig, idJugador, jugador.nombre, fecha);
+    }
+
+    reclasificarConvocatoria(libro, fecha);
+  } finally {
+    candado.releaseLock();
   }
-
-  reclasificarConvocatoria(hojaAsig, hojaJug, fecha);
 }
 
 function esSi(respuesta) {
@@ -93,46 +105,147 @@ function extraerId(texto) {
 
 // Recalcula Convocado/Lista de espera de TODOS los pendientes de esa fecha
 // (no solo el que acaba de responder): así un "No" libera cupo y promueve
-// a quien seguía en la fila, y alguien de jerarquía alta que responde tarde
-// también se reordena bien.
-function reclasificarConvocatoria(hojaAsig, hojaJug, fecha) {
-  var datos = hojaAsig.getDataRange().getValues();
-  var cabecera = datos[0].map(normalizar);
-  var iId = cabecera.indexOf("id_jugador");
-  var iFecha = cabecera.indexOf("fecha_partido");
-  var iTipo = cabecera.indexOf("tipo_asignacion");
+// a quien seguía en la fila.
+function reclasificarConvocatoria(libro, fecha) {
+  var hojaAsig = libro.getSheetByName("ASIGNACION_PAGOS");
+  var iTipo = hojaAsig.getDataRange().getValues()[0].map(normalizar).indexOf("tipo_asignacion");
+  var r = ordenarPendientes(libro, fecha);
+  var libres = CUPO_CONVOCADOS - r.yaJugando;
 
-  var pendientes = [];
-  for (var f = 1; f < datos.length; f++) {
-    var fila = datos[f];
-    if (comoFecha(fila[iFecha]) !== fecha) continue;
-    var tipo = String(fila[iTipo] || "");
-    if (tipo !== "Convocado" && tipo !== "Lista de espera") continue;
-    var jugador = buscarJugador(hojaJug, String(fila[iId]));
-    pendientes.push({
-      fila: f + 1, // fila real en la Sheet (datos incluye cabecera en índice 0)
-      prioridad: (jugador && ORDEN_JERARQUIA[jugador.jerarquia]) || 99,
-      orden: f // orden de llegada = posición actual en la Sheet, estable
-    });
-  }
-
-  pendientes.sort(function (a, b) {
-    return (a.prioridad - b.prioridad) || (a.orden - b.orden);
-  });
-
-  pendientes.forEach(function (p, i) {
-    var nuevoTipo = i < CUPO_CONVOCADOS ? "Convocado" : "Lista de espera";
-    hojaAsig.getRange(p.fila, iTipo + 1).setValue(nuevoTipo);
+  r.pendientes.forEach(function (p, i) {
+    var tipo = !p.sancionado && i < libres ? "Convocado" : "Lista de espera";
+    hojaAsig.getRange(p.fila, iTipo + 1).setValue(tipo);
   });
 }
 
+// Pendientes de la fecha ya ordenados, y cuántos cupos están ocupados
+function ordenarPendientes(libro, fecha) {
+  var jerarquia = {};
+  filasDe(libro, "JUGADORES").forEach(function (j) { jerarquia[j.id_jugador] = String(j.jerarquia); });
+
+  var asig = filasDe(libro, "ASIGNACION_PAGOS").filter(function (a) {
+    return !esVerdadero(a.registro_cancelado);
+  });
+  var sanciones = filasDe(libro, "SANCIONES");
+
+  var cobrado = {};
+  asig.forEach(function (a) {
+    if (esVerdadero(a.perdonado)) return;
+    cobrado[a.id_jugador] = (cobrado[a.id_jugador] || 0) + (Number(a.monto) || 0);
+  });
+  sanciones.forEach(function (s) {
+    if (s.tipo_sancion !== "Multa") return;
+    cobrado[s.id_jugador] = (cobrado[s.id_jugador] || 0) + (Number(s.valor) || 0);
+  });
+
+  var pagos = {};
+  filasDe(libro, "PAGOS").forEach(function (p) {
+    (pagos[p.id_jugador] = pagos[p.id_jugador] || []).push({
+      fecha: comoFecha(p.fecha_pago), turno: Number(p.turno) || 0,
+      monto: Number(p.monto) || 0, fila: p.fila
+    });
+  });
+
+  // Partido anterior: la última fecha con alineación antes de esta convocatoria
+  var anterior = filasDe(libro, "ALINEACIONES")
+    .map(function (a) { return comoFecha(a.fecha_partido); })
+    .filter(function (f) { return f && f < fecha; })
+    .sort()
+    .pop();
+
+  function sancionado(id) {
+    if (!anterior) return false;
+    var roja = false, hasta = 0, antes = 0;
+    sanciones.forEach(function (s) {
+      if (s.id_jugador !== id) return;
+      var f = comoFecha(s.fecha_partido);
+      if (s.tipo_sancion === "Tarjeta roja" && f === anterior) roja = true;
+      if (s.tipo_sancion === "Tarjeta amarilla") {
+        if (f <= anterior) hasta++;
+        if (f < anterior) antes++;
+      }
+    });
+    return roja || Math.floor(hasta / 3) > Math.floor(antes / 3);
+  }
+
+  var delDia = asig.filter(function (a) { return comoFecha(a.fecha_partido) === fecha; });
+
+  var pendientes = delDia
+    .filter(function (a) {
+      return a.tipo_asignacion === "Convocado" || a.tipo_asignacion === "Lista de espera";
+    })
+    .map(function (a) {
+      var id = a.id_jugador;
+      var propios = (pagos[id] || []).slice().sort(function (x, y) {
+        return x.fecha < y.fecha ? -1 : x.fecha > y.fecha ? 1 : x.fila - y.fila;
+      });
+      var total = 0, sinUsar = null;
+      propios.forEach(function (p) {
+        total += p.monto;
+        if (!sinUsar && p.monto > 0 && total > (cobrado[id] || 0)) sinUsar = p.fecha;
+      });
+      var turno = !sinUsar ? 0 : Math.min.apply(null, propios
+        .filter(function (p) { return p.fecha === sinUsar && p.monto > 0; })
+        .map(function (p) { return p.turno; }));
+      var castigado = sancionado(id);
+      return {
+        fila: a.fila,
+        nombre: a.nombre_jugador,
+        sancionado: castigado,
+        clave: [castigado ? 2 : total < (cobrado[id] || 0) ? 1 : 0,
+                ORDEN_JERARQUIA[jerarquia[id]] || 6,
+                sinUsar || "9999-99-99", turno, a.fila]
+      };
+    });
+
+  pendientes.sort(function (x, y) {
+    for (var i = 0; i < x.clave.length; i++) {
+      if (x.clave[i] !== y.clave[i]) return x.clave[i] < y.clave[i] ? -1 : 1;
+    }
+    return 0;
+  });
+
+  return {
+    pendientes: pendientes,
+    yaJugando: delDia.filter(function (a) { return a.tipo_asignacion === "Partido"; }).length
+  };
+}
+
+// Filas de una hoja como objetos con cabeceras normalizadas; "fila" es el
+// número de fila real en la Sheet
+function filasDe(libro, nombre) {
+  var hoja = libro.getSheetByName(nombre);
+  if (!hoja) return [];
+  var valores = hoja.getDataRange().getValues();
+  if (valores.length < 2) return [];
+  var cabecera = valores.shift().map(normalizar);
+  return valores
+    .map(function (f, i) {
+      var obj = { fila: i + 2 };
+      cabecera.forEach(function (c, j) { obj[c] = f[j]; });
+      return obj;
+    })
+    .filter(function (o) { return o[cabecera[0]] !== "" && o[cabecera[0]] != null; });
+}
+
+function esVerdadero(v) {
+  if (v === true) return true;
+  return ["true", "y", "yes", "si", "sí", "verdadero", "1"].indexOf(String(v).trim().toLowerCase()) !== -1;
+}
+
+// Solo quita la respuesta pendiente: lo ya cobrado o cancelado no se borra
 function quitarFila(hojaAsig, idJugador, fecha) {
   var datos = hojaAsig.getDataRange().getValues();
   var cabecera = datos[0].map(normalizar);
   var iId = cabecera.indexOf("id_jugador");
   var iFecha = cabecera.indexOf("fecha_partido");
+  var iTipo = cabecera.indexOf("tipo_asignacion");
+  var iCancelado = cabecera.indexOf("registro_cancelado");
 
   for (var f = datos.length - 1; f >= 1; f--) {
+    var tipo = datos[f][iTipo];
+    if (tipo !== "Convocado" && tipo !== "Lista de espera") continue;
+    if (iCancelado !== -1 && esVerdadero(datos[f][iCancelado])) continue;
     if (String(datos[f][iId]) === idJugador && comoFecha(datos[f][iFecha]) === fecha) {
       hojaAsig.deleteRow(f + 1);
     }
@@ -213,20 +326,15 @@ function actualizarListaJugadores() {
 function enviarResumenConvocatoria() {
   var fecha = proximoDomingo();
   var libro = SpreadsheetApp.openById(SHEET_ID);
-  var hojaAsig = libro.getSheetByName("ASIGNACION_PAGOS");
-  var datos = hojaAsig.getDataRange().getValues();
-  var cabecera = datos[0].map(normalizar);
-  var iNombre = cabecera.indexOf("nombre_jugador");
-  var iFecha = cabecera.indexOf("fecha_partido");
-  var iTipo = cabecera.indexOf("tipo_asignacion");
+  var r = ordenarPendientes(libro, fecha);
+  var libres = CUPO_CONVOCADOS - r.yaJugando;
 
   var convocados = [];
   var espera = [];
-  for (var f = 1; f < datos.length; f++) {
-    if (comoFecha(datos[f][iFecha]) !== fecha) continue;
-    if (datos[f][iTipo] === "Convocado") convocados.push(datos[f][iNombre]);
-    if (datos[f][iTipo] === "Lista de espera") espera.push(datos[f][iNombre]);
-  }
+  r.pendientes.forEach(function (p, i) {
+    var linea = (r.yaJugando + i + 1) + ". " + p.nombre + (p.sancionado ? " (sancionado)" : "");
+    (!p.sancionado && i < libres ? convocados : espera).push(linea);
+  });
 
   var texto = "Convocatoria " + fecha + "\n\n"
     + "Convocados (" + convocados.length + "):\n" + convocados.join("\n")
