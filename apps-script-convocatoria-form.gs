@@ -17,16 +17,18 @@
  * ningún monto se escribe, se envía ni se muestra.
  *
  * ─── MONTAJE (una sola vez) ───
- * 1. Crear el Form a mano con 2 preguntas (el texto debe ser EXACTO, el
- *    script busca las preguntas por ese título):
- *      - "¿Quién eres?"                → Lista desplegable, sin opciones.
- *      - "¿Vas a jugar este domingo?"  → Opción múltiple: Sí / No.
+ * 1. Form "Convocatorias LBFC" con estas preguntas (título EXACTO):
+ *      - "Nombre Jugador"     → Lista desplegable.
+ *      - "Fecha Convocatoria" → Lista desplegable.
+ *      - (Opcional) "¿Vas a jugar este domingo?" → Sí / No. Sin ella, cada
+ *        respuesta cuenta como inscripción.
  * 2. En el Form: ⋮ (arriba a la derecha) → Editor de secuencias de comandos.
  * 3. Pegar este archivo completo y guardar (Ctrl+S).
  * 4. En el desplegable de funciones (arriba, junto a ▶) elegir
  *    "actualizarListaJugadores" y ejecutar. Autorizar los permisos que pida
- *    (es tu propia cuenta). Esto llena "¿Quién eres?" con los jugadores de
- *    JUGADORES. Volver a correrla a mano cada vez que entre un jugador nuevo.
+ *    (es tu propia cuenta). Esto llena "Nombre Jugador" con los jugadores de
+ *    JUGADORES y "Fecha Convocatoria" con el próximo domingo. Correrla cada
+ *    semana antes de compartir el Form.
  * 5. ⏰ Activadores (barra izquierda) → Añadir activador:
  *      Función: alRecibirRespuesta · Origen del evento: Del formulario ·
  *      Tipo de evento: Al enviar el formulario.
@@ -35,7 +37,7 @@
  *      tiempo · Tipo: Temporizador diario, la hora que prefieras.
  *      Si no lo agregas, puedes correr esa función a mano cuando quieras
  *      el texto para pegar en el grupo de WhatsApp.
- * 7. Probar respondiendo el Form una vez y revisar que la fila aparezca en
+ * 7. Publicar el Form (botón "Publicar"). Probar respondiendo el Form una vez y revisar que la fila aparezca en
  *    ASIGNACION_PAGOS con el Tipo_Asignacion correcto.
  *
  * ─── ORDEN ───
@@ -50,7 +52,8 @@ var SHEET_ID = "1QVvVeKqW-rUhagvWi0gLftwpf-JkJ97JWPU29tb0Hag";
 var CUPO_CONVOCADOS = 24;
 var CORREO_ADMIN = "giovanni.rengifo@gmail.com";
 
-var PREGUNTA_JUGADOR = "¿Quién eres?";
+var PREGUNTA_JUGADOR = "Nombre Jugador";
+var PREGUNTA_FECHA = "Fecha Convocatoria";
 var PREGUNTA_RESPUESTA = "¿Vas a jugar este domingo?";
 
 // Menor número = mayor prioridad
@@ -65,9 +68,8 @@ var ORDEN_JERARQUIA = {
 
 function alRecibirRespuesta(e) {
   var nombreConId = (e.namedValues[PREGUNTA_JUGADOR] || [])[0];
-  var respuesta = (e.namedValues[PREGUNTA_RESPUESTA] || [])[0];
-  var idJugador = extraerId(nombreConId);
-  if (!idJugador) return;
+  var respuesta = (e.namedValues[PREGUNTA_RESPUESTA] || ["Sí"])[0];
+  if (!nombreConId) return;
 
   // Dos respuestas al tiempo no deben pisarse
   var candado = LockService.getScriptLock();
@@ -76,6 +78,8 @@ function alRecibirRespuesta(e) {
     var libro = SpreadsheetApp.openById(SHEET_ID);
     var hojaAsig = libro.getSheetByName("ASIGNACION_PAGOS");
     var fecha = proximoDomingo();
+    var idJugador = extraerId(nombreConId) || idPorNombre(libro, nombreConId);
+    if (!idJugador) return;
 
     quitarFila(hojaAsig, idJugador, fecha);
 
@@ -101,6 +105,14 @@ function esSi(respuesta) {
 function extraerId(texto) {
   var m = String(texto || "").match(/\(([^)]+)\)\s*$/);
   return m ? m[1].trim() : null;
+}
+
+function idPorNombre(libro, nombre) {
+  var buscado = String(nombre).trim();
+  var fila = filasDe(libro, "JUGADORES").filter(function (j) {
+    return String(j.nombre_jugador).trim() === buscado;
+  })[0];
+  return fila ? String(fila.id_jugador) : null;
 }
 
 // Recalcula Convocado/Lista de espera de TODOS los pendientes de esa fecha
@@ -303,23 +315,34 @@ function comoFecha(v) {
   return String(v || "").slice(0, 10);
 }
 
-// ─── Lista del Form — correr a mano cuando entre un jugador nuevo ───
+// ─── Preparar el Form: correr a mano antes de compartirlo cada semana ───
 function actualizarListaJugadores() {
   var libro = SpreadsheetApp.openById(SHEET_ID);
-  var hojaJug = libro.getSheetByName("JUGADORES");
-  var datos = hojaJug.getDataRange().getValues();
-  var cabecera = datos[0].map(normalizar);
-  var iId = cabecera.indexOf("id_jugador");
-  var iNombre = cabecera.indexOf("nombre_jugador");
+  var nombres = filasDe(libro, "JUGADORES")
+    .map(function (j) { return String(j.nombre_jugador).trim(); })
+    .filter(function (n, i, todos) { return n && todos.indexOf(n) === i; })
+    .sort(function (a, b) { return a.localeCompare(b, "es"); });
 
-  var opciones = datos.slice(1)
-    .filter(function (f) { return f[iId]; })
-    .map(function (f) { return f[iNombre] + " (" + f[iId] + ")"; });
+  ponerOpciones(PREGUNTA_JUGADOR, nombres);
+  ponerOpciones(PREGUNTA_FECHA, [textoFecha(proximoDomingo())]);
+}
 
-  var form = FormApp.getActiveForm();
-  var item = form.getItems().filter(function (it) { return it.getTitle() === PREGUNTA_JUGADOR; })[0];
-  if (!item) throw new Error('No encontré una pregunta llamada "' + PREGUNTA_JUGADOR + '" en el Form.');
-  item.asListItem().setChoiceValues(opciones);
+function ponerOpciones(titulo, opciones) {
+  var item = FormApp.getActiveForm().getItems()
+    .filter(function (it) { return it.getTitle() === titulo; })[0];
+  if (!item) throw new Error('No encontré una pregunta llamada "' + titulo + '" en el Form.');
+  if (item.getType() === FormApp.ItemType.MULTIPLE_CHOICE) {
+    item.asMultipleChoiceItem().setChoiceValues(opciones);
+  } else {
+    item.asListItem().setChoiceValues(opciones);
+  }
+}
+
+function textoFecha(iso) {
+  var meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+               "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  var p = iso.split("-").map(Number);
+  return "Domingo " + p[2] + " de " + meses[p[1] - 1] + " " + p[0];
 }
 
 // ─── Resumen para pegar en WhatsApp — activador diario o a mano ───
