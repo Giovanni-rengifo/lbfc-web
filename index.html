@@ -2506,7 +2506,9 @@ function notaCupo(p) {
   if (p.A_Favor) {
     // Con cupo y sin cobrar todavía, uno de esos partidos es el de hoy
     const usaHoy = p.Estado === "entra" && p.Tipo_Asignacion !== "Partido";
-    notas.push(`${p.A_Favor} a favor${usaHoy ? " · usa 1 hoy" : ""}`);
+    const quedan = p.A_Favor - 1;
+    const despues = usaHoy ? ` · ${quedan === 1 ? "quedaría" : "quedarían"} ${quedan}` : "";
+    notas.push(`${p.A_Favor} a favor${despues}`);
   }
   return { texto: notas.join(" · "), alerta: Boolean(p.Debe || p.Multa) };
 }
