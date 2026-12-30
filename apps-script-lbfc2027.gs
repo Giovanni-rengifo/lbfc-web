@@ -24,7 +24,9 @@
  * SANCIONES y PARAMETROS; ningún monto sale de este script.
  *
  * A_FAVOR (decisión de Giovanni, 29-dic-2026): de quienes tienen saldo a
- * favor sí es público el número de partidos y la fecha del último pago.
+ * favor sí es público el puesto en la fila (por fecha de pago y turno), el
+ * número de partidos, la fecha del último pago y, si es distinta, la del
+ * pago que le da el puesto.
  *
  * TORNEO es otro caso especial: viene de una Sheet APARTE ("LBFC Torneo
  * 2026", TORNEO_SHEET_ID), independiente de la principal — el dinero del
@@ -203,27 +205,56 @@ function cuentasDe(libro) {
   return c;
 }
 
+// Pago más antiguo sin consumir (FIFO): es el que da el lugar en la fila.
+// Mismo criterio que Primera_Fecha_Pago / Primer_Turno en AppSheet.
+function pagoSinUsar(pagos, cobrado) {
+  var propios = (pagos || []).slice().sort(function (x, y) {
+    return x.fecha < y.fecha ? -1 : x.fecha > y.fecha ? 1 : x.fila - y.fila;
+  });
+  var r = { total: 0, fecha: "", turno: 0, ultimo: "" };
+  propios.forEach(function (p) {
+    r.total += p.monto;
+    if (p.monto > 0) r.ultimo = p.fecha;
+    if (!r.fecha && p.monto > 0 && r.total > cobrado) r.fecha = p.fecha;
+  });
+  if (r.fecha) {
+    r.turno = Math.min.apply(null, propios
+      .filter(function (p) { return p.fecha === r.fecha && p.monto > 0; })
+      .map(function (p) { return p.turno; }));
+  }
+  return r;
+}
+
 // ─── Jugadores con saldo a favor (pestaña Saldos) ───
-// Solo quienes tienen al menos un partido completo a favor: nombre, número
-// de partidos y fecha del último pago. Nunca el monto.
+// Solo quienes tienen al menos un partido completo a favor, numerados por la
+// fecha de su pago sin usar y, el mismo día, por turno. Sale el puesto, el
+// número de partidos y las fechas; nunca el monto ni el turno.
 function aFavorPublico(libro, c) {
   if (!c.precio) return [];
   return filasDe(libro, "JUGADORES")
     .map(function (j) {
-      var total = 0, ultimo = "";
-      (c.pagos[j.id_jugador] || []).forEach(function (p) {
-        total += p.monto;
-        if (p.monto > 0 && p.fecha > ultimo) ultimo = p.fecha;
-      });
+      var cobrado = c.cobrado[j.id_jugador] || 0;
+      var p = pagoSinUsar(c.pagos[j.id_jugador], cobrado);
       return {
-        ID_Jugador: j.id_jugador,
-        Nombre_Jugador: j.nombre_jugador,
-        A_Favor: Math.floor((total - (c.cobrado[j.id_jugador] || 0)) / c.precio),
-        Ultimo_Pago: ultimo
+        dato: {
+          ID_Jugador: j.id_jugador,
+          Nombre_Jugador: j.nombre_jugador,
+          A_Favor: Math.floor((p.total - cobrado) / c.precio),
+          Ultimo_Pago: p.ultimo,
+          En_Fila_Desde: p.fecha
+        },
+        turno: p.turno
       };
     })
-    .filter(function (j) { return j.A_Favor >= 1; })
-    .sort(function (a, b) { return String(a.Nombre_Jugador).localeCompare(String(b.Nombre_Jugador), "es"); });
+    .filter(function (x) { return x.dato.A_Favor >= 1; })
+    .sort(function (x, y) {
+      var a = x.dato.En_Fila_Desde, b = y.dato.En_Fila_Desde;
+      return a < b ? -1 : a > b ? 1 : x.turno - y.turno;
+    })
+    .map(function (x, i) {
+      x.dato.Puesto = i + 1;
+      return x.dato;
+    });
 }
 
 // ─── Convocatoria ordenada (mismas reglas que las columnas de AppSheet) ───
@@ -274,20 +305,8 @@ function convocatoriaPublica(libro, cuentas) {
     })
     .map(function (a) {
       var id = a.id_jugador;
-      var propios = (pagos[id] || []).slice().sort(function (x, y) {
-        return x.fecha < y.fecha ? -1 : x.fecha > y.fecha ? 1 : x.fila - y.fila;
-      });
-      var total = 0, sinUsar = null;
-      propios.forEach(function (p) {
-        total += p.monto;
-        if (!sinUsar && p.monto > 0 && total > (cobrado[id] || 0)) sinUsar = p.fecha;
-      });
-      var turno = 0;
-      if (sinUsar) {
-        turno = Math.min.apply(null, propios
-          .filter(function (p) { return p.fecha === sinUsar && p.monto > 0; })
-          .map(function (p) { return p.turno; }));
-      }
+      var sinUsar = pagoSinUsar(pagos[id], cobrado[id] || 0);
+      var total = sinUsar.total, turno = sinUsar.turno;
       var saldo = total - (cobrado[id] || 0);
       var castigado = sancionado(id);
       return {
@@ -297,7 +316,7 @@ function convocatoriaPublica(libro, cuentas) {
         saldo: saldo,
         sancionado: castigado,
         clave: [castigado ? 2 : saldo < 0 ? 1 : 0, rango[jerarquia[id]] || 6,
-                sinUsar || "9999-99-99", turno, a._fila]
+                sinUsar.fecha || "9999-99-99", turno, a._fila]
       };
     });
 

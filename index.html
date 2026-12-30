@@ -1419,8 +1419,8 @@ details[open] > .info-body > div { padding-bottom: .5rem; }
 <nav id="nav">
   <button class="tab tab-comunicado" data-view="comunicados" id="tab-comunicados" style="display:none">Comunicado</button>
   <button class="tab tab-torneo" data-view="torneo" id="tab-torneo" style="display:none">Torneo</button>
-  <button class="tab active" data-view="convocatoria">Convocatoria</button>
   <button class="tab" data-view="saldos">Saldos</button>
+  <button class="tab active" data-view="convocatoria">Convocatoria</button>
   <button class="tab" data-view="alineacion">Alineación</button>
   <button class="tab" data-view="jugadores">Jugadores</button>
   <button class="tab" data-view="estadisticas">Estadísticas</button>
@@ -1463,7 +1463,7 @@ details[open] > .info-body > div { padding-bottom: .5rem; }
   <!-- Saldos a favor (visible siempre, haya o no convocatoria) -->
   <section class="view" id="view-saldos">
     <h2 class="view-title">Saldos a favor</h2>
-    <p class="view-sub">Partidos que ya tienes pagados</p>
+    <p class="view-sub">Partidos pagados · en orden de pago</p>
     <p class="saldo-leyenda">Si tu nombre no aparece es porque no tienes saldo a favor.</p>
     <input type="search" id="saldos-buscar" class="torneo-buscar" placeholder="Buscar jugador…"
            aria-label="Buscar jugador con saldo a favor" autocomplete="off">
@@ -2593,9 +2593,12 @@ function renderSaldos() {
   document.getElementById("saldos-lista").innerHTML = lista.length
     ? lista.map(j => `
       <div class="saldo-row">
+        <div class="espera-num">${j.Puesto || ""}</div>
         <div class="rc-info">
           <div class="rc-name">${escHtml(j.Nombre_Jugador)}</div>
           <div class="rc-pos">${j.Ultimo_Pago ? "Último pago: " + fmtFechaCorta(j.Ultimo_Pago) : ""}</div>
+          ${j.En_Fila_Desde && j.En_Fila_Desde !== j.Ultimo_Pago
+            ? `<div class="rc-pos">En la fila desde: ${fmtFechaCorta(j.En_Fila_Desde)}</div>` : ""}
         </div>
         <div class="saldo-num">${j.A_Favor}<small>${j.A_Favor === 1 ? "partido" : "partidos"}</small></div>
       </div>`).join("")
@@ -3710,7 +3713,9 @@ function sanearAFavor(filas) {
       ID_Jugador: String(campo(f, "id_jugador")),
       Nombre_Jugador: String(campo(f, "nombre_jugador")),
       A_Favor: Number(campo(f, "a_favor")) || 0,
-      Ultimo_Pago: aFechaISO(campo(f, "ultimo_pago"))
+      Ultimo_Pago: aFechaISO(campo(f, "ultimo_pago")),
+      En_Fila_Desde: aFechaISO(campo(f, "en_fila_desde")),
+      Puesto: Number(campo(f, "puesto")) || 0
     }));
 }
 
