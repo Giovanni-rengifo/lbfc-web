@@ -1479,7 +1479,7 @@ details[open] > .info-body > div { padding-bottom: .5rem; }
 
   <!-- Vista: Historial de partidos -->
   <section class="view" id="view-partidos">
-    <p class="view-sub" style="margin-top:.4rem">Historial de partidos · Temporada 2026</p>
+    <p class="view-sub" style="margin-top:.4rem">Historial de partidos · Temporada 2027</p>
     <div id="lista-partidos"></div>
   </section>
 
@@ -2992,7 +2992,7 @@ function renderEstadisticas() {
   // --- Hub: Distinciones + cards por categoría ---
   if (!categoriaActiva) {
     cont.innerHTML = `
-      <p class="view-sub" style="margin-top:.4rem">Temporada 2026 · Salón de Leyendas</p>
+      <p class="view-sub" style="margin-top:.4rem">Temporada 2027 · Salón de Leyendas</p>
       <div class="categorias-label">Rankings</div>
       <div class="stats-hub">` +
       Object.entries(CATEGORIAS).map(([key, c]) => {
@@ -3342,7 +3342,7 @@ function renderJugadores() {
     </div>`;
   }).join("");
   document.getElementById("jugadores-content").innerHTML =
-    `<p class="view-sub" style="margin-top:.4rem">Jugadores · Temporada 2026</p>
+    `<p class="view-sub" style="margin-top:.4rem">Jugadores · Temporada 2027</p>
      <div class="buscar-toggle" id="buscar-toggle" onclick="toggleBuscarPanel()">
        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
        Buscar y filtrar
@@ -3665,8 +3665,10 @@ const POS_CANON = {
 };
 
 function esFormatoReal(json) {
-  return Array.isArray(json.ALINEACIONES) && json.ALINEACIONES.length > 0
-    && campo(json.ALINEACIONES[0], "fecha_partido") !== "";
+  if (!Array.isArray(json.ALINEACIONES)) return false;
+  // Hoja recién vaciada (inicio de año): sigue siendo real, no debe verse el mock
+  if (json.ALINEACIONES.length === 0) return Array.isArray(json.JUGADORES) && json.JUGADORES.length > 0;
+  return campo(json.ALINEACIONES[0], "fecha_partido") !== "";
 }
 
 function transformarDatosReales(json) {
