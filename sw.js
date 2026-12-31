@@ -1,4 +1,4 @@
-const CACHE = 'lbfc-v8';
+const CACHE = 'lbfc-v9';
 
 // CDN externos versionados: cache-first (nunca cambian)
 const CDN_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];

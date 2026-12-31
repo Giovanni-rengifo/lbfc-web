@@ -47,6 +47,12 @@
  *    con solo sus 4 campos públicos por fila (sin Jerarquia/VIP/Monto/etc.).
  */
 
+// Mantenimiento: con true, solo recibe datos quien traiga la clave del enlace
+// privado. Aquí va únicamente el SHA-256 de la clave (el repo es público).
+// Para reabrir la app al público: false + Implementar → Nueva versión.
+var MANTENIMIENTO = true;
+var HASH_CLAVE = "2554b6d45c33fdd1e010bd4bdf5ef1124f8e725fb786019177d4dd9df1c8dcdb";
+
 var CUPO = 24;
 var HOJAS_PUBLICAS =["ALINEACIONES", "EVENTOS", "PARTIDOS", "COMUNICADOS"];
 var CAMPOS_JUGADORES = ["id_jugador", "nombre_jugador", "posicion_jugador", "ubicacion"];
@@ -58,7 +64,9 @@ var TORNEO_HOJA = "TORNEO_JUGADORES";
 // Solo estos campos salen. Forma_Pago y Monto quedan fuera a propósito.
 var CAMPOS_TORNEO = ["nombre_jugador", "pertenencia", "es_arquero", "equipo", "pagado", "invitado_por"];
 
-function doGet() {
+function doGet(e) {
+  if (MANTENIMIENTO && !claveValida(e)) return responder({ MANTENIMIENTO: true });
+
   var libro = SpreadsheetApp.getActiveSpreadsheet();
   var resultado = {};
 
@@ -78,9 +86,21 @@ function doGet() {
   resultado.CONVOCATORIA = convocatoriaPublica(libro, cuentas);
   resultado.A_FAVOR = aFavorPublico(libro, cuentas);
 
+  return responder(resultado);
+}
+
+function responder(datos) {
   return ContentService
-    .createTextOutput(JSON.stringify(resultado))
+    .createTextOutput(JSON.stringify(datos))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function claveValida(e) {
+  var clave = (e && e.parameter && e.parameter.clave) || "";
+  var hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, clave, Utilities.Charset.UTF_8)
+    .map(function (b) { return ("0" + (b & 255).toString(16)).slice(-2); })
+    .join("");
+  return hash === HASH_CLAVE;
 }
 
 // Lee la Sheet aparte del torneo. Falla en silencio (devuelve []) para no
