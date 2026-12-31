@@ -291,11 +291,14 @@ main { max-width: 1100px; margin: 0 auto; padding: 1.4rem .9rem 3rem; min-height
 
 /* Pestaña Saldos */
 .saldo-leyenda { text-align: center; font-size: .8rem; font-style: italic; color: var(--color-parchment); margin-bottom: .9rem; }
-.saldo-row { display: flex; align-items: center; gap: .8rem; padding: .55rem .8rem; border-bottom: 1px solid var(--line); }
-.saldo-row:last-child { border-bottom: none; }
-.saldo-row .rc-info { flex: 1; }
-.saldo-num { font-family: var(--font-title); font-weight: 700; color: var(--color-gold); text-align: center; line-height: 1.1; }
-.saldo-num small { display: block; font-family: var(--font-body); font-weight: 400; font-size: .65rem; color: var(--text-dim); }
+.saldo-tabla { width: 100%; border-collapse: collapse; }
+.saldo-tabla th { font-family: var(--font-title); font-size: .68rem; text-transform: uppercase; letter-spacing: .04em; color: var(--color-parchment); background: var(--surface-2); padding: .5rem .4rem; text-align: center; }
+.saldo-tabla td { padding: .55rem .4rem; border-top: 1px solid var(--line); text-align: center; vertical-align: middle; }
+.saldo-tabla .col-nombre { text-align: left; width: 100%; }
+.saldo-tabla td.col-nombre .rc-name { white-space: normal; }
+.saldo-tabla td.col-nombre .rc-pos { white-space: normal; }
+.saldo-tabla .espera-num { margin: 0 auto; }
+.saldo-num { font-family: var(--font-title); font-weight: 700; color: var(--color-gold); white-space: nowrap; }
 
 /* Saldo en partidos / multa / sanción bajo el nombre */
 .rc-nota { font-size: .68rem; line-height: 1.3; color: var(--color-gold); }
@@ -1463,7 +1466,7 @@ details[open] > .info-body > div { padding-bottom: .5rem; }
   <!-- Saldos a favor (visible siempre, haya o no convocatoria) -->
   <section class="view" id="view-saldos">
     <h2 class="view-title">Saldos a favor</h2>
-    <p class="view-sub">Partidos pagados · en orden de pago</p>
+    <p class="view-sub">Partidos y dinero a favor · en orden de pago</p>
     <p class="saldo-leyenda">Si tu nombre no aparece es porque no tienes saldo a favor.</p>
     <input type="search" id="saldos-buscar" class="torneo-buscar" placeholder="Buscar jugador…"
            aria-label="Buscar jugador con saldo a favor" autocomplete="off">
@@ -2591,17 +2594,22 @@ function renderSaldos() {
   const lista = MOCK_DATA.aFavor.filter(j => !q || normalizar(j.Nombre_Jugador).includes(q));
   const vacio = q ? "Nadie coincide con esa búsqueda." : "Nadie tiene saldo a favor por ahora.";
   document.getElementById("saldos-lista").innerHTML = lista.length
-    ? lista.map(j => `
-      <div class="saldo-row">
-        <div class="espera-num">${j.Puesto || ""}</div>
-        <div class="rc-info">
-          <div class="rc-name">${escHtml(j.Nombre_Jugador)}</div>
-          <div class="rc-pos">${j.Ultimo_Pago ? "Último pago: " + fmtFechaCorta(j.Ultimo_Pago) : ""}</div>
-          ${j.En_Fila_Desde && j.En_Fila_Desde !== j.Ultimo_Pago
-            ? `<div class="rc-pos">En la fila desde: ${fmtFechaCorta(j.En_Fila_Desde)}</div>` : ""}
-        </div>
-        <div class="saldo-num">${j.A_Favor}<small>${j.A_Favor === 1 ? "partido" : "partidos"}</small></div>
-      </div>`).join("")
+    ? `<table class="saldo-tabla">
+        <thead><tr><th>Puesto</th><th class="col-nombre">Nombre</th><th>Partidos</th><th>Saldo</th></tr></thead>
+        <tbody>${lista.map(j => `
+          <tr>
+            <td><div class="espera-num">${j.Puesto || ""}</div></td>
+            <td class="col-nombre">
+              <div class="rc-name">${escHtml(j.Nombre_Jugador)}</div>
+              <div class="rc-pos">${j.Ultimo_Pago ? "Último pago: " + fmtFechaCorta(j.Ultimo_Pago) : ""}</div>
+              ${j.En_Fila_Desde && j.En_Fila_Desde !== j.Ultimo_Pago
+                ? `<div class="rc-pos">En la fila desde: ${fmtFechaCorta(j.En_Fila_Desde)}</div>` : ""}
+            </td>
+            <td class="saldo-num">${j.A_Favor}</td>
+            <td class="saldo-num">${j.Saldo === null ? "—" : "$" + j.Saldo.toLocaleString("es-CO")}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>`
     : `<p class="empty-msg">${vacio}</p>`;
 }
 document.getElementById("saldos-buscar").addEventListener("input", renderSaldos);
@@ -3713,6 +3721,7 @@ function sanearAFavor(filas) {
       ID_Jugador: String(campo(f, "id_jugador")),
       Nombre_Jugador: String(campo(f, "nombre_jugador")),
       A_Favor: Number(campo(f, "a_favor")) || 0,
+      Saldo: campo(f, "saldo") === "" ? null : Number(campo(f, "saldo")) || 0,
       Ultimo_Pago: aFechaISO(campo(f, "ultimo_pago")),
       En_Fila_Desde: aFechaISO(campo(f, "en_fila_desde")),
       Puesto: Number(campo(f, "puesto")) || 0

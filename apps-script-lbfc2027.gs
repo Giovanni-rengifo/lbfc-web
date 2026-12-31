@@ -23,10 +23,10 @@
  * debe, si tiene multa y si está sancionado. Se calcula aquí leyendo PAGOS,
  * SANCIONES y PARAMETROS; ningún monto sale de este script.
  *
- * A_FAVOR (decisión de Giovanni, 29-dic-2026): de quienes tienen saldo a
+ * A_FAVOR (decisión de Giovanni, 29 y 30-dic-2026): de quienes tienen saldo a
  * favor sí es público el puesto en la fila (por fecha de pago y turno), el
- * número de partidos, la fecha del último pago y, si es distinta, la del
- * pago que le da el puesto.
+ * número de partidos, el saldo en dinero, la fecha del último pago y, si es
+ * distinta, la del pago que le da el puesto.
  *
  * TORNEO es otro caso especial: viene de una Sheet APARTE ("LBFC Torneo
  * 2026", TORNEO_SHEET_ID), independiente de la principal — el dinero del
@@ -226,9 +226,10 @@ function pagoSinUsar(pagos, cobrado) {
 }
 
 // ─── Jugadores con saldo a favor (pestaña Saldos) ───
-// Solo quienes tienen al menos un partido completo a favor, numerados por la
-// fecha de su pago sin usar y, el mismo día, por turno. Sale el puesto, el
-// número de partidos y las fechas; nunca el monto ni el turno.
+// Solo quienes tienen saldo a favor (aunque no alcance para un partido),
+// numerados por la fecha de su pago sin usar y, el mismo día, por turno. Sale
+// el puesto, el número de partidos, el saldo y las fechas; nunca el turno ni
+// los pagos uno por uno.
 function aFavorPublico(libro, c) {
   if (!c.precio) return [];
   return filasDe(libro, "JUGADORES")
@@ -240,13 +241,14 @@ function aFavorPublico(libro, c) {
           ID_Jugador: j.id_jugador,
           Nombre_Jugador: j.nombre_jugador,
           A_Favor: Math.floor((p.total - cobrado) / c.precio),
+          Saldo: p.total - cobrado,
           Ultimo_Pago: p.ultimo,
           En_Fila_Desde: p.fecha
         },
         turno: p.turno
       };
     })
-    .filter(function (x) { return x.dato.A_Favor >= 1; })
+    .filter(function (x) { return x.dato.Saldo > 0; })
     .sort(function (x, y) {
       var a = x.dato.En_Fila_Desde, b = y.dato.En_Fila_Desde;
       return a < b ? -1 : a > b ? 1 : x.turno - y.turno;
